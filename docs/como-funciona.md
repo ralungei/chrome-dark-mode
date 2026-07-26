@@ -141,6 +141,21 @@ pone `filter: none` a cualquier elemento preservado dentro de otro.
 El umbral es luminancia < 0.35, que sobre webs reales separa bien las barras y
 botones de color de las tarjetas grises que sí conviene invertir.
 
+### Ilustraciones SVG
+
+Los `<svg>` inline **no** están en la lista de medios a propósito: los iconos
+monocromos heredan `currentColor` y tienen que invertirse junto al texto, o se
+quedarían negros sobre el fondo ya oscuro.
+
+Pero una ilustración, un gráfico o un logotipo a color llevan sus propios
+colores, y ahí invertir es exactamente lo contrario de lo que se quiere. Se
+separan por dos señales: **tamaño de contenido** (≥ 64×64) y **color propio** —un
+degradado, una imagen incrustada, o más de un color explícito que no sea
+`currentColor`—.
+
+Este caso apareció al generar la comparativa del README: la ilustración del
+ejemplo salía en negativo, con el cielo del atardecer invertido.
+
 ### Qué imágenes de fondo se preservan
 
 Los elementos con `background-image` de mapa de bits se marcan con

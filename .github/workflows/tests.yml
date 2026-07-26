@@ -1,0 +1,78 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Sintaxis de todos los scripts
+        run: for f in src/*.js tools/*.js; do node --check "$f"; done
+
+      - name: Utilidades de color
+        run: node tools/test_color.js
+
+      - name: Ciclo de vida
+        run: node tools/test_ciclo.js
+
+      - name: Manifest y traducciones
+        run: |
+          python3 - <<'PY'
+          import json, re, sys
+          m = json.load(open('manifest.json'))
+          locales = {n: json.load(open(f'_locales/{n}/messages.json')) for n in ('en', 'es')}
+
+          fallos = []
+
+          # Toda clave __MSG_x__ del manifest debe existir en cada idioma.
+          usadas = set(re.findall(r'__MSG_([A-Za-z0-9_]+)__', json.dumps(m)))
+          for nombre, loc in locales.items():
+              faltan = usadas - set(loc)
+              if faltan:
+                  fallos.append(f'{nombre}: faltan claves {sorted(faltan)}')
+
+          # Los idiomas no pueden descuadrarse entre sí.
+          if set(locales['en']) != set(locales['es']):
+              fallos.append(f"claves descuadradas: {set(locales['en']) ^ set(locales['es'])}")
+
+          # Límites que impone la Chrome Web Store.
+          for nombre, loc in locales.items():
+              if len(loc['nombreExtension']['message']) > 75:
+                  fallos.append(f'{nombre}: nombre de más de 75 caracteres')
+              if len(loc['descripcionExtension']['message']) > 132:
+                  fallos.append(f'{nombre}: descripción de más de 132 caracteres')
+
+          # Los archivos que declara el manifest tienen que existir.
+          import os
+          for ruta in (m['content_scripts'][0]['js']
+                       + [m['background']['service_worker'], m['action']['default_popup']]
+                       + list(m['icons'].values())):
+              if not os.path.exists(ruta):
+                  fallos.append(f'falta el archivo declarado: {ruta}')
+
+          if fallos:
+              print('\n'.join('✗ ' + f for f in fallos)); sys.exit(1)
+          print('✓ manifest y traducciones correctos')
+          PY
+
+      - name: Sin peticiones de red ni código dinámico
+        run: |
+          # Es la promesa central de la ficha: si alguna vez deja de ser cierta,
+          # esto tiene que fallar antes de que llegue a publicarse.
+          if grep -rnE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon" src/; then
+            echo "✗ se ha colado una petición de red"; exit 1
+          fi
+          if grep -rnE "\beval\(|new Function|importScripts" src/; then
+            echo "✗ se ha colado código dinámico"; exit 1
+          fi
+          echo "✓ sin red ni código dinámico"

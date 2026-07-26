@@ -9,10 +9,15 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/ralungei/nocturne/actions/workflows/tests.yml"><img src="https://github.com/ralungei/nocturne/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License">
   <img src="https://img.shields.io/badge/manifest-v3-brightgreen" alt="Manifest V3">
   <img src="https://img.shields.io/badge/size-24%20KB-lightgrey" alt="24 KB">
   <img src="https://img.shields.io/badge/network%20requests-none-success" alt="No network requests">
+</p>
+
+<p align="center">
+  <img src="docs/img/before-after.png" width="100%" alt="The same page without and with Nocturne: the dark navigation bar and footer keep their colour, the illustration keeps its own, and the body turns off-black.">
 </p>
 
 ---
@@ -36,13 +41,11 @@ what produces the failures everyone recognises:
 | Cookie banners break the light/dark detection | Ignored; the page underneath is measured |
 | Pure white text on pure black | `#191919` background, `#e6e6e6` text |
 | White flash while the page loads | Styles are injected before first paint |
+| Inline SVG illustrations come out inverted | Recognised as artwork and left in colour |
 
-<!--
-  CAPTURAS: añade aquí un antes/después de la MISMA web, con una barra de
-  navegación oscura visible en ambas. Es la diferencia contada en una imagen.
-  Súbelas a docs/img/ y enlázalas:
-  <p align="center"><img src="docs/img/before-after.png" width="100%"></p>
--->
+The comparison above isn't a mockup: both panels render the same markup, and the
+right one has the extension's real stylesheet applied. Reproduce it yourself by
+opening [`docs/demo.html`](docs/demo.html).
 
 ## Install
 
@@ -51,7 +54,7 @@ what produces the failures everyone recognises:
 **From source**
 
 ```bash
-git clone git@github.com:ralungei/chrome-dark-mode.git
+git clone git@github.com:ralungei/nocturne.git
 ```
 
 Then open `chrome://extensions`, enable **Developer mode**, click **Load

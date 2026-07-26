@@ -33,7 +33,9 @@ function crearElemento(tag, opciones = {}) {
   const clases = new Set();
   const atributos = {};
   const el = {
-    tagName: tag.toUpperCase(),
+    tagName: opciones.svg ? tag : tag.toUpperCase(),
+    namespaceURI: opciones.svg ? 'http://www.w3.org/2000/svg' : 'http://www.w3.org/1999/xhtml',
+    querySelector: () => (opciones.conGradiente ? {} : null),
     childNodes: [],
     hijos: [],
     parentElement: null,
@@ -102,9 +104,17 @@ function montarEscenario({ conVelo = false } = {}) {
   });
   cuadroModal.parentElement = velo;
 
+  /* Ilustración SVG a color: debe tratarse como medio, no como texto. */
+  const ilustracion = crearElemento('svg', { svg: true, conGradiente: true, w: 600, h: 260 });
+  ilustracion.parentElement = articulo;
+
+  /* Icono SVG monocromo: debe invertirse con el texto, o queda negro sobre negro. */
+  const icono = crearElemento('svg', { svg: true, w: 16, h: 16 });
+  icono.parentElement = articulo;
+
   const todos = conVelo
-    ? [body, cabecera, articulo, velo, cuadroModal]
-    : [body, cabecera, articulo];
+    ? [body, cabecera, articulo, velo, cuadroModal, ilustracion, icono]
+    : [body, cabecera, articulo, ilustracion, icono];
   body.querySelectorAll = () => todos.filter((e) => e !== body);
 
   let alCargarDom = null;
@@ -174,7 +184,7 @@ function montarEscenario({ conVelo = false } = {}) {
   for (const fuente of FUENTES) vm.runInContext(fuente, contexto);
 
   return {
-    raiz, cabecera, articulo, almacen,
+    raiz, cabecera, articulo, ilustracion, icono, almacen,
     get observadorConectado() { return observadorConectado; },
     async cargarDom() {
       bodyDisponible = true;
@@ -212,6 +222,10 @@ const comprobar = (descripcion, condicion) => {
     !normal.articulo.clases.includes('nocturne-original'));
   comprobar('el observador de mutaciones queda conectado',
     normal.observadorConectado);
+  comprobar('REGRESIÓN: una ilustración SVG a color se preserva como medio',
+    normal.ilustracion.clases.includes('nocturne-medio'));
+  comprobar('un icono SVG pequeño NO se preserva (debe seguir al texto)',
+    !normal.icono.clases.includes('nocturne-medio'));
 
   // Caso 2: primera visita, con el velo del banner de consentimiento tapando todo.
   const conBanner = montarEscenario({ conVelo: true });

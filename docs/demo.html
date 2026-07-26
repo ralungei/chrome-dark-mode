@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nocturne — before / after</title>
+<style>
+/* ---------------------------------------------------------------------------
+   Demostración reproducible del efecto.
+
+   Los dos paneles contienen EXACTAMENTE el mismo marcado. Al de la derecha se
+   le aplica el CSS real de la extensión (generado por src/estilos.js), con la
+   única diferencia de que el filtro cuelga de un contenedor en vez de <html>,
+   para poder enseñar los dos estados a la vez.
+
+   Las clases .nocturne-original de la cabecera y el pie son las que asigna en
+   caliente el escaneo de content.js al detectar que esas zonas ya eran oscuras.
+
+       python3 -m http.server  →  abrir docs/demo.html
+   --------------------------------------------------------------------------- */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  width: 1280px;
+  height: 800px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  background: #0e1013;
+  overflow: hidden;
+}
+
+.panel { display: flex; flex-direction: column; min-width: 0; }
+
+.etiqueta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 22px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7d8595;
+  background: #0e1013;
+}
+.etiqueta b { color: #f0b429; font-weight: 600; letter-spacing: 0.14em; }
+.punto { width: 7px; height: 7px; border-radius: 50%; background: #3c434f; }
+.punto.on { background: #f0b429; }
+
+.marco { flex: 1; overflow: hidden; background: #fff; }
+
+/* --- la "web" de ejemplo, idéntica en ambos paneles --------------------- */
+
+.sitio { height: 100%; display: flex; flex-direction: column; background: #fff; color: #1e2227; }
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 15px 26px;
+  background: #212a34;      /* barra oscura: el caso que rompen las demás */
+  color: #eef1f5;
+}
+.logo { font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
+.logo span { color: #f0b429; }
+.nav a { color: #b9c2cf; text-decoration: none; font-size: 13px; }
+.nav .cta {
+  margin-left: auto;
+  background: #38880a;      /* botón de color: tampoco debe invertirse */
+  color: #fff;
+  padding: 7px 15px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cuerpo { padding: 26px; flex: 1; }
+.kicker {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
+  text-transform: uppercase; color: #c2410c; margin-bottom: 9px;
+}
+h1 { font-size: 25px; line-height: 1.2; letter-spacing: -0.02em; margin-bottom: 12px; }
+p { color: #4a5260; margin-bottom: 13px; font-size: 14px; }
+
+.foto {
+  width: 100%; height: 190px; border-radius: 9px;
+  margin-bottom: 15px; display: block;
+}
+
+.tarjeta {
+  background: #f2f4f6;      /* gris claro: este SÍ debe oscurecerse */
+  border: 1px solid #e2e6ea;
+  border-radius: 9px;
+  padding: 13px 15px;
+  font-size: 13px;
+  color: #4a5260;
+}
+.tarjeta b { color: #1e2227; }
+
+.pie {
+  margin-top: auto;
+  background: #171d24;      /* pie oscuro: otro caso que rompen las demás */
+  color: #8b93a1;
+  padding: 15px 26px;
+  font-size: 12px;
+}
+
+/* --- CSS REAL de la extensión, generado por src/estilos.js -------------- */
+
+.despues .marco {
+  background-color: #ffffff !important;
+  color-scheme: light !important;
+  filter:
+    invert(1)
+    hue-rotate(180deg)
+    brightness(var(--nocturne-brillo, 1))
+    contrast(var(--nocturne-contraste, 0.8))
+    sepia(var(--nocturne-calidez, 0)) !important;
+}
+
+:is(.despues .marco) :is(img, video, canvas, iframe, embed, object, .nocturne-medio) {
+  filter:
+    brightness(var(--nocturne-luz-medios, 0.88))
+    invert(1)
+    hue-rotate(180deg) !important;
+}
+
+:is(.despues .marco) .nocturne-original {
+  filter: invert(1) hue-rotate(180deg) !important;
+}
+
+:is(.despues .marco)
+  :is(img, video, canvas, iframe, embed, object, .nocturne-medio, .nocturne-original)
+  :is(img, video, canvas, iframe, embed, object, .nocturne-medio, .nocturne-original) {
+  filter: none !important;
+}
+</style>
+</head>
+<body>
+
+<!-- ANTES ------------------------------------------------------------------ -->
+<div class="panel">
+  <div class="etiqueta"><span class="punto"></span> Without Nocturne</div>
+  <div class="marco">
+    <div class="sitio">
+      <div class="nav">
+        <span class="logo">Meridian<span>.</span></span>
+        <a href="#">Science</a><a href="#">Culture</a><a href="#">Tech</a>
+        <span class="cta">Subscribe</span>
+      </div>
+      <div class="cuerpo">
+        <div class="kicker">Astronomy</div>
+        <h1>The night sky is getting brighter, and it is changing how we sleep</h1>
+        <svg class="foto" viewBox="0 0 600 260" preserveAspectRatio="none" role="img" aria-label="">
+          <defs>
+            <linearGradient id="g1" x1="0" y1="0" x2="0.6" y2="1">
+              <stop offset="0%" stop-color="#f6a94a"/><stop offset="42%" stop-color="#d2593f"/>
+              <stop offset="78%" stop-color="#5b2f66"/><stop offset="100%" stop-color="#1b2350"/>
+            </linearGradient>
+          </defs>
+          <rect width="600" height="260" fill="url(#g1)"/>
+          <circle cx="437" cy="72" r="27" fill="#ffe9b0" opacity="0.94"/>
+          <path d="M0 214 L112 158 L214 205 L322 137 L432 190 L521 152 L600 188 L600 260 L0 260 Z" fill="#101736" opacity="0.9"/>
+        </svg>
+        <p>Light pollution has grown faster than population in every continent
+           measured, and the effect on circadian rhythm is measurable within days.</p>
+        <div class="tarjeta"><b>In short:</b> screens at night delay melatonin
+          release by up to 90 minutes.</div>
+      </div>
+      <div class="pie">© 2026 Meridian — All rights reserved</div>
+    </div>
+  </div>
+</div>
+
+<!-- DESPUÉS ---------------------------------------------------------------- -->
+<div class="panel despues">
+  <div class="etiqueta"><span class="punto on"></span> With <b>Nocturne</b></div>
+  <div class="marco">
+    <div class="sitio">
+      <!-- .nocturne-original: las marca en caliente el escaneo de content.js -->
+      <div class="nav nocturne-original">
+        <span class="logo">Meridian<span>.</span></span>
+        <a href="#">Science</a><a href="#">Culture</a><a href="#">Tech</a>
+        <span class="cta">Subscribe</span>
+      </div>
+      <div class="cuerpo">
+        <div class="kicker">Astronomy</div>
+        <h1>The night sky is getting brighter, and it is changing how we sleep</h1>
+        <!-- .nocturne-medio: el escaneo la reconoce como ilustración, no como icono -->
+        <svg class="foto nocturne-medio" viewBox="0 0 600 260" preserveAspectRatio="none" role="img" aria-label="">
+          <rect width="600" height="260" fill="url(#g1)"/>
+          <circle cx="437" cy="72" r="27" fill="#ffe9b0" opacity="0.94"/>
+          <path d="M0 214 L112 158 L214 205 L322 137 L432 190 L521 152 L600 188 L600 260 L0 260 Z" fill="#101736" opacity="0.9"/>
+        </svg>
+        <p>Light pollution has grown faster than population in every continent
+           measured, and the effect on circadian rhythm is measurable within days.</p>
+        <div class="tarjeta"><b>In short:</b> screens at night delay melatonin
+          release by up to 90 minutes.</div>
+      </div>
+      <div class="pie nocturne-original">© 2026 Meridian — All rights reserved</div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

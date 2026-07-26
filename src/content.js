@@ -347,6 +347,39 @@
    * CSS los devuelva a sus colores originales. Los degradados se quedan fuera:
    * esos deben invertirse con el resto de la interfaz.
    */
+  /**
+   * ¿Es un <svg> que representa una ilustración, y no un icono?
+   *
+   * Los SVG inline no están en la lista de medios a propósito: los iconos
+   * monocromos heredan `currentColor` y tienen que invertirse junto al texto,
+   * o se quedarían negros sobre el fondo ya oscuro. Pero una ilustración, un
+   * gráfico o un logotipo a color llevan sus propios colores, y ahí invertir
+   * es exactamente lo que no queremos.
+   *
+   * Los separamos por dos señales: tamaño de contenido, y color propio —un
+   * degradado, una imagen incrustada o más de un color explícito—.
+   */
+  function esIlustracionSvg(el) {
+    if (el.namespaceURI !== 'http://www.w3.org/2000/svg') return false;
+    if (el.tagName.toLowerCase() !== 'svg') return false;
+
+    const rect = el.getBoundingClientRect();
+    if (rect.width * rect.height < 64 * 64) return false;
+
+    if (el.querySelector('linearGradient, radialGradient, pattern, image')) return true;
+
+    const colores = new Set();
+    for (const hijo of el.querySelectorAll('[fill], [stroke], [stop-color]')) {
+      for (const atributo of ['fill', 'stroke', 'stop-color']) {
+        const valor = hijo.getAttribute(atributo);
+        if (!valor) continue;
+        if (valor === 'none' || valor === 'currentColor' || valor.startsWith('url(')) continue;
+        colores.add(valor.toLowerCase());
+      }
+    }
+    return colores.size >= 2;
+  }
+
   /** ¿Hay ya un ancestro restaurado? Si lo hay, este elemento va incluido. */
   function tieneAncestroMarcado(el) {
     for (let p = el.parentElement; p && p !== RAIZ; p = p.parentElement) {
@@ -366,6 +399,12 @@
       if (el === RAIZ || el === document.body) continue;
       if (el.classList.contains(CLASE_MEDIO) ||
           el.classList.contains(CLASE_ORIGINAL)) continue;
+
+      /* Ilustraciones y gráficos SVG: van con los medios, no con el texto. */
+      if (esIlustracionSvg(el)) {
+        if (!tieneAncestroMarcado(el)) el.classList.add(CLASE_MEDIO);
+        continue;
+      }
 
       const estilo = getComputedStyle(el);
 
