@@ -121,6 +121,7 @@ function montarEscenario({ conVelo = false } = {}) {
   let readyState = 'loading';
   let bodyDisponible = false;
   let observadorConectado = false;
+  let fotogramas = 0;
 
   const document_ = {
     get readyState() { return readyState; },
@@ -167,8 +168,11 @@ function montarEscenario({ conVelo = false } = {}) {
       observe() { observadorConectado = true; }
       disconnect() { observadorConectado = false; }
     },
-    requestAnimationFrame: (cb) => { cb(); return 1; },
-    cancelAnimationFrame: () => {},
+    /* rAF asíncrono de verdad: con la versión síncrona el bucle de carga se
+       llamaba a sí mismo sin ceder y reventaba la pila. */
+    requestAnimationFrame: (cb) => { fotogramas++; return setTimeout(cb, 1); },
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    performance: { now: () => Date.now() },
     setTimeout, clearTimeout,
     NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
     Node: { TEXT_NODE: 3 },
@@ -186,6 +190,8 @@ function montarEscenario({ conVelo = false } = {}) {
   return {
     raiz, cabecera, articulo, ilustracion, icono, almacen,
     get observadorConectado() { return observadorConectado; },
+    get fotogramas() { return fotogramas; },
+    marcarCargada() { readyState = 'complete'; },
     async cargarDom() {
       bodyDisponible = true;
       readyState = 'interactive';
@@ -226,6 +232,15 @@ const comprobar = (descripcion, condicion) => {
     normal.ilustracion.clases.includes('nocturne-medio'));
   comprobar('un icono SVG pequeño NO se preserva (debe seguir al texto)',
     !normal.icono.clases.includes('nocturne-medio'));
+
+  /* El bucle de carga mira en cada fotograma; si no parase al acabar la página,
+     seguiría gastando un hueco de CPU indefinidamente. */
+  normal.marcarCargada();
+  await new Promise((r) => setTimeout(r, 60));
+  const fotogramasTrasCargar = normal.fotogramas;
+  await new Promise((r) => setTimeout(r, 80));
+  comprobar('REGRESIÓN: el bucle por fotograma se detiene al cargar la página',
+    normal.fotogramas === fotogramasTrasCargar);
 
   // Caso 2: primera visita, con el velo del banner de consentimiento tapando todo.
   const conBanner = montarEscenario({ conVelo: true });

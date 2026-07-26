@@ -168,9 +168,41 @@ Los elementos con `background-image` de mapa de bits se marcan con
 
 Los degradados CSS quedan fuera a propósito: esos sí deben invertirse.
 
-El escaneo completo cuesta ~6 ms sobre una página de 1500 elementos, y el
-primero se ejecuta sin aplazar: esperar al hueco libre del navegador haría
-visible el parpadeo de las barras oscuras.
+### Cuándo se escanea, y por qué en cada fotograma
+
+Aquí estaba el fallo de «momentáneamente pone cosas oscuras a claras». El
+filtro entra en `document_start`, pero las zonas oscuras no se marcaban hasta
+`DOMContentLoaded`. Medido en `amazon.es`: el primer byte llega a los 72 ms y
+`DOMContentLoaded` a los **518 ms**, así que durante casi medio segundo la barra
+de navegación —`rgb(19,25,33)`, prácticamente negra— se veía **blanca**.
+
+La solución es escanear en `requestAnimationFrame`, que se ejecuta justo antes
+de pintar: las zonas quedan marcadas antes de que lleguen a verse.
+
+Hacer eso de forma ingenua sería carísimo. Tres cosas lo hacen viable:
+
+1. **`WeakSet` de elementos ya resueltos.** Cada pasada solo mira lo que no ha
+   visto antes. Medido en amazon.es (2301 elementos): primera pasada **8 ms**,
+   siguientes **0,2 ms**. Sin esto, cada fotograma costaría los 8 ms enteros —
+   unos 250 ms de CPU durante la carga.
+2. **Bandera del observador de mutaciones.** Un fotograma en el que no ha
+   llegado ningún nodo nuevo no hace absolutamente nada, ni siquiera el
+   `querySelectorAll`.
+3. **Condición de parada.** El bucle termina cuando la página está cargada y
+   van tres pasadas sin novedades, con un techo de 10 s por si nunca llega a
+   `complete` (streams, long-polling, anuncios que no terminan). Sin ese corte
+   se quedaría consumiendo un hueco en cada fotograma para siempre. Está
+   cubierto por una prueba de regresión.
+
+A partir de ahí toma el relevo el `MutationObserver` con antirrebote, que es
+mucho más barato que mirar en cada fotograma.
+
+La comprobación de zona oscura va **la primera** del escaneo a propósito: es la
+única que no necesita que el elemento tenga caja calculada, así que se resuelve
+en cuanto el nodo existe, sin esperar al layout. Lo que sí depende del tamaño
+—ilustraciones SVG e imágenes de fondo— se aplaza a la siguiente pasada si el
+elemento aún no tiene dimensiones, en vez de darlo por resuelto con datos que
+todavía no existen.
 
 ## El destello blanco
 

@@ -316,8 +316,10 @@
    */
   function asegurarEfectos() {
     if (RAIZ.getAttribute(ATRIBUTO) !== 'on' || !document.body) return;
-    programarEscaneoDeFondos();
+    /* El observador primero: si fuese al revés se perderían las mutaciones
+       ocurridas entre el escaneo y el momento de empezar a vigilar. */
     vigilarCambios();
+    programarEscaneoDeFondos();
   }
 
   function activar(encendido) {
@@ -359,12 +361,12 @@
    * Los separamos por dos señales: tamaño de contenido, y color propio —un
    * degradado, una imagen incrustada o más de un color explícito—.
    */
-  function esIlustracionSvg(el) {
+  function esIlustracionSvg(el, rect) {
     if (el.namespaceURI !== 'http://www.w3.org/2000/svg') return false;
     if (el.tagName.toLowerCase() !== 'svg') return false;
 
-    const rect = el.getBoundingClientRect();
-    if (rect.width * rect.height < 64 * 64) return false;
+    const caja = rect || el.getBoundingClientRect();
+    if (caja.width * caja.height < 64 * 64) return false;
 
     if (el.querySelector('linearGradient, radialGradient, pattern, image')) return true;
 
@@ -388,23 +390,28 @@
     return false;
   }
 
+  /* Elementos ya resueltos, para no volver a pasarles getComputedStyle en cada
+     pasada. Es lo que hace viable escanear en cada fotograma durante la carga. */
+  const yaVistos = new WeakSet();
+
   function escanearFondos(raiz) {
     const elementos = raiz.querySelectorAll('*');
-    const total = Math.min(elementos.length, MAX_ELEMENTOS_ESCANEO);
     const areaViewport = (window.innerWidth || RAIZ.clientWidth || 1280) *
                          (window.innerHeight || RAIZ.clientHeight || 800);
+    const cargando = document.readyState !== 'complete';
+    let procesados = 0;
 
-    for (let i = 0; i < total; i++) {
+    for (let i = 0; i < elementos.length; i++) {
       const el = elementos[i];
       if (el === RAIZ || el === document.body) continue;
+      if (yaVistos.has(el)) continue;
       if (el.classList.contains(CLASE_MEDIO) ||
           el.classList.contains(CLASE_ORIGINAL)) continue;
 
-      /* Ilustraciones y gráficos SVG: van con los medios, no con el texto. */
-      if (esIlustracionSvg(el)) {
-        if (!tieneAncestroMarcado(el)) el.classList.add(CLASE_MEDIO);
-        continue;
-      }
+      /* El tope va sobre los elementos NUEVOS de esta pasada, no sobre el
+         total: así una página enorme se cubre en varios fotogramas en vez de
+         quedarse a medias para siempre. */
+      if (++procesados > MAX_ELEMENTOS_ESCANEO) break;
 
       const estilo = getComputedStyle(el);
 
@@ -413,13 +420,31 @@
        * botones de color. El invert() del raíz las volvería claras, que es lo
        * contrario de lo que queremos, así que las devolvemos a su color.
        *
+       * Va lo primero a propósito: es la única comprobación que no necesita
+       * que el elemento tenga caja calculada, así que puede resolverse en
+       * cuanto el nodo existe, sin esperar al layout.
+       *
        * Marcamos solo la isla más externa: si un ancestro ya está restaurado,
        * este elemento viene con él y volver a invertirlo lo estropearía.
        */
       const fondoColor = analizarColor(estilo.backgroundColor);
       if (fondoColor && fondoColor.a >= 0.9 &&
           luminancia(fondoColor) < UMBRAL_ZONA_OSCURA) {
+        yaVistos.add(el);
         if (!tieneAncestroMarcado(el)) el.classList.add(CLASE_ORIGINAL);
+        continue;
+      }
+
+      /* Lo que queda sí depende del tamaño. Si el elemento aún no tiene caja y
+         el documento sigue cargando, lo dejamos para la siguiente pasada en
+         lugar de darlo por resuelto con datos que todavía no existen. */
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0 && cargando) continue;
+      yaVistos.add(el);
+
+      /* Ilustraciones y gráficos SVG: van con los medios, no con el texto. */
+      if (esIlustracionSvg(el, rect)) {
+        if (!tieneAncestroMarcado(el)) el.classList.add(CLASE_MEDIO);
         continue;
       }
 
@@ -438,7 +463,6 @@
        *     contenido. Contra-invertirlos deja toda esa zona clara: es lo que
        *     producía las zonas que se quedaban sin oscurecer.
        */
-      const rect = el.getBoundingClientRect();
       const area = rect.width * rect.height;
 
       if (area < 64 * 64) continue;
@@ -449,28 +473,82 @@
 
       el.classList.add(CLASE_MEDIO);
     }
+
+    return procesados;
   }
 
   let escaneoPendiente = 0;
-  let primerEscaneoHecho = false;
+  let bucleDeCargaActivo = false;
+
+  /* Lo levanta el observador de mutaciones; lo baja cada pasada del escaneo.
+     Arranca en true para que la primera pasada siempre se ejecute. */
+  let hayNodosNuevos = true;
+
+  /* Techo por si la página nunca llega a "complete" —streams, long-polling,
+     anuncios que no terminan—: sin él, el bucle seguiría gastando un hueco en
+     cada fotograma indefinidamente. */
+  const MAX_MS_BUCLE_CARGA = 10000;
+  const PASADAS_VACIAS_PARA_PARAR = 3;
 
   /**
-   * El primero va sin aplazar: hasta que no se ejecuta, las barras y botones
-   * que ya eran oscuros se ven invertidos, es decir, claros. Esperar al hueco
-   * libre del navegador haría visible ese parpadeo. Los siguientes (contenido
-   * que llega después) sí pueden esperar.
+   * Mientras el documento carga, se comprueba en CADA fotograma.
+   *
+   * requestAnimationFrame se ejecuta justo antes de pintar, así que las zonas
+   * oscuras quedan marcadas antes de que lleguen a verse. Sin esto, entre que
+   * el filtro entra en document_start y termina de cargar el DOM, todo lo que
+   * ya era oscuro se ve claro: en amazon.es son ~450 ms con la barra de
+   * navegación (casi negra) en blanco.
+   *
+   * Sale barato por dos motivos: un fotograma sin nodos nuevos no hace nada de
+   * nada, y escanearFondos() solo mira elementos que no haya visto antes.
    */
+  function arrancarBucleDeCarga() {
+    if (bucleDeCargaActivo) return;
+    bucleDeCargaActivo = true;
+
+    const inicio = performance.now();
+    let vacias = 0;
+
+    const paso = () => {
+      if (RAIZ.getAttribute(ATRIBUTO) !== 'on') { bucleDeCargaActivo = false; return; }
+
+      let nuevos = 0;
+      if (hayNodosNuevos && document.body) {
+        hayNodosNuevos = false;
+        nuevos = escanearFondos(document.body);
+      }
+      vacias = nuevos > 0 ? 0 : vacias + 1;
+
+      const cargada = document.readyState === 'complete';
+      const agotado = performance.now() - inicio > MAX_MS_BUCLE_CARGA;
+
+      /* Paramos cuando la página está cargada y ya no llega nada nuevo, o
+         cuando se ha pasado de tiempo. A partir de ahí el observador basta, y
+         cuesta muchísimo menos que mirar en cada fotograma. */
+      if ((cargada && vacias >= PASADAS_VACIAS_PARA_PARAR) || agotado) {
+        bucleDeCargaActivo = false;
+        return;
+      }
+
+      requestAnimationFrame(paso);
+    };
+
+    requestAnimationFrame(paso);
+  }
+
   function programarEscaneoDeFondos(raiz = document.body) {
     if (!raiz) return;
 
-    if (!primerEscaneoHecho) {
-      primerEscaneoHecho = true;
+    if (document.readyState !== 'complete') {
+      /* Durante la carga manda el bucle por fotograma. */
+      hayNodosNuevos = false;
       escanearFondos(raiz);
+      arrancarBucleDeCarga();
       return;
     }
 
     cancelAnimationFrame(escaneoPendiente);
-    const ejecutar = () => escanearFondos(raiz);
+    const ejecutar = () => { hayNodosNuevos = false; escanearFondos(raiz); };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(ejecutar, { timeout: 1000 });
     } else {
@@ -483,11 +561,20 @@
   function vigilarCambios() {
     if (observador || !document.body) return;
     observador = new MutationObserver((mutaciones) => {
-      let hayNodosNuevos = false;
+      let novedad = false;
       for (const mutacion of mutaciones) {
-        if (mutacion.addedNodes.length) { hayNodosNuevos = true; break; }
+        if (mutacion.addedNodes.length) { novedad = true; break; }
       }
-      if (!hayNodosNuevos) return;
+      if (!novedad) return;
+
+      hayNodosNuevos = true;
+
+      /* Durante la carga ya hay un bucle mirando en cada fotograma: levantar la
+         bandera es cuanto hace falta, y así los fotogramas en los que no llega
+         nada nuevo no cuestan nada. Una vez cargada la página el bucle ya no
+         corre, y es este observador quien programa la pasada. */
+      if (bucleDeCargaActivo) return;
+
       clearTimeout(temporizadorMutaciones);
       temporizadorMutaciones = setTimeout(() => programarEscaneoDeFondos(), 400);
     });
