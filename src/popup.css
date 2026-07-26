@@ -1,0 +1,80 @@
+:root {
+  --fondo: #15171b;
+  --superficie: #1e2127;
+  --borde: #313640;
+  --texto: #e7e9ec;
+  --texto-tenue: #8b919d;
+  --acento: #f0b429;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  width: 240px;
+  padding: 16px;
+  background: var(--fondo);
+  color: var(--texto);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* El botón es la interfaz entera: grande, evidente y de un solo golpe. */
+.interruptor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 22px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  background: var(--superficie);
+  color: var(--texto-tenue);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.interruptor:hover { border-color: #444b57; }
+.interruptor:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+
+.interruptor[aria-pressed="true"] {
+  color: var(--acento);
+  border-color: rgba(240, 180, 41, 0.45);
+  background: rgba(240, 180, 41, 0.09);
+}
+
+.icono svg {
+  width: 40px;
+  height: 40px;
+  display: block;
+  transition: transform 0.2s ease;
+}
+.interruptor[aria-pressed="true"] .icono svg { transform: rotate(-14deg); }
+
+.texto {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.pie {
+  margin-top: 10px;
+  text-align: center;
+}
+
+.enlace {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 4px;
+  color: var(--texto-tenue);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.enlace:hover { color: var(--texto); }
+.enlace:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; border-radius: 3px; }
+.enlace[hidden] { display: none; }

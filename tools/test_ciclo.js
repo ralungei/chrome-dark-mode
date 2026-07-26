@@ -1,0 +1,231 @@
+/*
+ * Pruebas de regresión del ciclo de vida de src/content.js.
+ *
+ * Monta un DOM mínimo, ejecuta el content script de verdad y comprueba el
+ * resultado del arranque. Cubre dos fallos concretos que conviene no repetir:
+ *
+ *   1. activar() se llama por primera vez en document_start, cuando todavía no
+ *      existe <body>, así que ni el escaneo de zonas oscuras ni el
+ *      MutationObserver podían arrancar. Y si el análisis posterior CONFIRMABA
+ *      el estado que ya había, activar() no se volvía a llamar: las zonas
+ *      oscuras no se marcaban nunca en una carga normal.
+ *
+ *   2. La primera visita a un sitio trae banner de consentimiento, casi siempre
+ *      con un velo oscuro que cubre todo el viewport. Los puntos de muestreo
+ *      caían sobre ese velo, la página se juzgaba oscura y no se aplicaba nada.
+ *      A la segunda visita el banner ya no sale y funciona: exactamente el
+ *      síntoma de «la primera vez que entro no se aplica».
+ *
+ *     node tools/test_ciclo.js
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const RAIZ_PROYECTO = path.resolve(__dirname, '..');
+const FUENTES = ['src/estilos.js', 'src/color.js', 'src/content.js']
+  .map((f) => fs.readFileSync(path.join(RAIZ_PROYECTO, f), 'utf8'));
+
+// --- DOM mínimo --------------------------------------------------------------
+
+function crearElemento(tag, opciones = {}) {
+  const clases = new Set();
+  const atributos = {};
+  const el = {
+    tagName: tag.toUpperCase(),
+    childNodes: [],
+    hijos: [],
+    parentElement: null,
+    textContent: opciones.textContent || '',
+    _estilo: {
+      backgroundColor: 'rgba(0, 0, 0, 0)',
+      backgroundImage: 'none',
+      color: 'rgb(0, 0, 0)',
+      position: 'static',
+      ...opciones.estilo
+    },
+    style: { setProperty() {} },
+    classList: {
+      add: (c) => clases.add(c),
+      remove: (...cs) => cs.forEach((c) => clases.delete(c)),
+      contains: (c) => clases.has(c)
+    },
+    get clases() { return [...clases]; },
+    setAttribute: (k, v) => { atributos[k] = v; },
+    getAttribute: (k) => (k in atributos ? atributos[k] : null),
+    getBoundingClientRect: () => ({
+      width: opciones.w ?? 200, height: opciones.h ?? 100,
+      top: 0, bottom: opciones.h ?? 100
+    }),
+    appendChild(hijo) { el.hijos.push(hijo); hijo.parentElement = el; return hijo; },
+    querySelectorAll: () => [],
+    remove() {}
+  };
+  return el;
+}
+
+const ANCHO = 1280;
+const ALTO = 800;
+
+/**
+ * Prepara un escenario completo y ejecuta el content script real sobre él.
+ * `conVelo` añade el velo oscuro semitransparente de un banner de cookies,
+ * fijo y cubriendo todo el viewport, como hacen Didomi y compañía.
+ */
+function montarEscenario({ conVelo = false } = {}) {
+  const raiz = crearElemento('html');
+  const body = crearElemento('body');
+  body.parentElement = raiz;
+
+  const cabecera = crearElemento('div', {
+    estilo: { backgroundColor: 'rgb(33, 42, 52)' }, w: 1200, h: 60
+  });
+  cabecera.parentElement = body;
+
+  const articulo = crearElemento('article', {
+    estilo: { backgroundColor: 'rgb(255, 255, 255)' }, w: 800, h: 600
+  });
+  articulo.parentElement = body;
+
+  /* Reproduce el banner real de Didomi visto en xataka.com: un backdrop fijo
+     que cubre todo el viewport, con el cuadro del diálogo opaco por encima. */
+  const velo = crearElemento('div', {
+    estilo: { backgroundColor: 'rgba(0, 0, 0, 0.7)', position: 'fixed' },
+    w: ANCHO, h: ALTO
+  });
+  velo.parentElement = body;
+
+  const cuadroModal = crearElemento('div', {
+    estilo: { backgroundColor: 'rgb(28, 30, 34)', position: 'relative' },
+    w: 600, h: 400
+  });
+  cuadroModal.parentElement = velo;
+
+  const todos = conVelo
+    ? [body, cabecera, articulo, velo, cuadroModal]
+    : [body, cabecera, articulo];
+  body.querySelectorAll = () => todos.filter((e) => e !== body);
+
+  let alCargarDom = null;
+  let readyState = 'loading';
+  let bodyDisponible = false;
+  let observadorConectado = false;
+
+  const document_ = {
+    get readyState() { return readyState; },
+    get body() { return bodyDisponible ? body : null; },
+    documentElement: raiz,
+    head: null,
+    styleSheets: [],
+    createElement: (tag) => {
+      const el = crearElemento(tag);
+      if (tag === 'canvas') el.getContext = () => null;
+      return el;
+    },
+    getElementById: () => null,
+    querySelectorAll: () => todos,
+    /* La pila va de arriba abajo, y el cuadro del diálogo llega ANTES que su
+       propio velo: si se compusiera desde el principio, ese cuadro opaco y
+       oscuro decidiría por toda la página. */
+    elementsFromPoint: () => (conVelo ? [cuadroModal, velo, articulo] : [articulo]),
+    createTreeWalker: () => ({ currentNode: null, nextNode: () => false }),
+    addEventListener: (evento, cb) => { if (evento === 'DOMContentLoaded') alCargarDom = cb; },
+    removeEventListener: () => {}
+  };
+
+  const almacen = {};
+  const contexto = vm.createContext({
+    console,
+    document: document_,
+    chrome: {
+      storage: {
+        local: {
+          get: async () => ({ ...almacen }),
+          set: async (v) => Object.assign(almacen, v)
+        },
+        onChanged: { addListener() {}, removeListener() {} }
+      },
+      runtime: {
+        onMessage: { addListener() {}, removeListener() {} },
+        sendMessage: async () => {}
+      }
+    },
+    location: { hostname: 'ejemplo.com' },
+    getComputedStyle: (el) => el._estilo,
+    MutationObserver: class {
+      observe() { observadorConectado = true; }
+      disconnect() { observadorConectado = false; }
+    },
+    requestAnimationFrame: (cb) => { cb(); return 1; },
+    cancelAnimationFrame: () => {},
+    setTimeout, clearTimeout,
+    NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+    Node: { TEXT_NODE: 3 },
+    CSSRule: { MEDIA_RULE: 4 },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    innerWidth: ANCHO,
+    innerHeight: ALTO
+  });
+  contexto.window = contexto;
+  contexto.globalThis = contexto;
+
+  for (const fuente of FUENTES) vm.runInContext(fuente, contexto);
+
+  return {
+    raiz, cabecera, articulo, almacen,
+    get observadorConectado() { return observadorConectado; },
+    async cargarDom() {
+      bodyDisponible = true;
+      readyState = 'interactive';
+      if (alCargarDom) alCargarDom();
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  };
+}
+
+// --- Comprobaciones ----------------------------------------------------------
+
+const fallos = [];
+let ok = 0;
+const comprobar = (descripcion, condicion) => {
+  if (condicion) ok++;
+  else fallos.push(descripcion);
+};
+
+(async () => {
+  // Caso 1: carga normal de una página clara con cabecera oscura.
+  const normal = montarEscenario();
+  /* En document_start todavía no hay atributo, y así debe ser: el CSS oscurece
+     de forma optimista con html:not([data-nocturne]) mientras se decide. */
+  comprobar('en document_start no hay atributo aún (lo cubre el CSS optimista)',
+    normal.raiz.getAttribute('data-nocturne') === null);
+
+  await normal.cargarDom();
+
+  comprobar('la página clara queda encendida',
+    normal.raiz.getAttribute('data-nocturne') === 'on');
+  comprobar('REGRESIÓN: la cabecera oscura queda marcada como .nocturne-original',
+    normal.cabecera.clases.includes('nocturne-original'));
+  comprobar('el contenido claro NO se marca',
+    !normal.articulo.clases.includes('nocturne-original'));
+  comprobar('el observador de mutaciones queda conectado',
+    normal.observadorConectado);
+
+  // Caso 2: primera visita, con el velo del banner de consentimiento tapando todo.
+  const conBanner = montarEscenario({ conVelo: true });
+  await conBanner.cargarDom();
+
+  comprobar('REGRESIÓN: el velo del banner de cookies no debe apagar la página',
+    conBanner.raiz.getAttribute('data-nocturne') === 'on');
+  comprobar('el velo no debe cachear la página como oscura',
+    conBanner.almacen.cache?.['ejemplo.com']?.clara !== false);
+
+  if (fallos.length) {
+    console.error(`\n✗ ${fallos.length} fallo(s) de ${ok + fallos.length}:\n`);
+    fallos.forEach((f) => console.error(`  · ${f}`));
+    process.exit(1);
+  }
+  console.log(`✓ ${ok} comprobaciones del ciclo de vida correctas`);
+})();

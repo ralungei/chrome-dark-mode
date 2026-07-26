@@ -1,0 +1,34 @@
+{
+  "nombreExtension": {
+    "message": "Nocturne — Automatic Dark Mode",
+    "description": "Name shown in the Chrome Web Store and the toolbar"
+  },
+  "descripcionExtension": {
+    "message": "Detects light websites and darkens them automatically. Keeps dark areas, images and videos intact. One button, nothing else.",
+    "description": "Store short description, max 132 characters"
+  },
+  "descripcionComando": {
+    "message": "Skip or restore dark mode on this site"
+  },
+  "estadoActivado": {
+    "message": "On"
+  },
+  "estadoDesactivado": {
+    "message": "Off"
+  },
+  "estadoOmitido": {
+    "message": "Skipped here"
+  },
+  "omitirSitio": {
+    "message": "Skip $SITE$",
+    "placeholders": {
+      "site": { "content": "$1", "example": "wikipedia.org" }
+    }
+  },
+  "restaurarSitio": {
+    "message": "Darken $SITE$ again",
+    "placeholders": {
+      "site": { "content": "$1", "example": "wikipedia.org" }
+    }
+  }
+}

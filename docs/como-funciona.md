@@ -1,0 +1,252 @@
+# Nocturne
+
+Extensión de Chrome (Manifest V3) que detecta si una página tiene fondo claro y
+le aplica un modo oscuro automáticamente, sin destello blanco previo.
+
+## Instalación para desarrollo
+
+1. Abre `chrome://extensions`.
+2. Activa **Modo de desarrollador** (arriba a la derecha).
+3. **Cargar descomprimida** y selecciona esta carpeta.
+
+Tras cualquier cambio en el código, pulsa el botón de recargar de la tarjeta de
+la extensión y refresca las pestañas abiertas.
+
+## Interfaz
+
+Un botón grande de activado/desactivado, y un enlace para omitir el sitio en el
+que estés. Nada más. **Alt+Shift+D** hace lo mismo que ese enlace sin abrir el
+popup.
+
+## Cómo decide si una página es clara
+
+Contar rectángulos blancos parece lo intuitivo, pero el DOM no es un lienzo de
+rectángulos: hay solapamientos, transparencias y elementos fuera de pantalla.
+En su lugar se mide **lo que realmente se pinta**:
+
+1. **Muestreo por puntos.** Una rejilla de 5×4 puntos sobre el viewport. En cada
+   uno, `document.elementsFromPoint()` da la pila de elementos y se compone su
+   `background-color` de arriba abajo respetando el alfa.
+2. **Luminancia relativa** (fórmula WCAG 2.x) de cada muestra, y se toma la
+   **mediana** — no la media, para que una cabecera de color o un banner no
+   arrastren el resultado.
+3. **Color del texto.** Se recorren hasta 80 nodos de texto visibles y se
+   promedia la luminancia de su color, ponderada por longitud.
+4. **Decisión** (`src/color.js`): los extremos los resuelve el fondo; en la
+   franja intermedia (0.35–0.62) desempata el texto, porque *texto más oscuro
+   que su fondo* es la firma del documento claro.
+
+Cuesta unos 5–10 ms y el resultado se cachea por dominio.
+
+Los puntos que caen sobre una imagen de fondo se **descartan** en vez de
+contarse como blancos: darlos por claros sesgaría la decisión en webs con fotos
+oscuras. Si ningún punto es medible, se recurre al `background-color` declarado
+por `<body>` y `<html>`.
+
+### Banners de consentimiento
+
+La primera vez que entras en un sitio, lo que hay delante de la página es el
+banner de cookies. Casi siempre es un velo `position: fixed` que cubre todo el
+viewport, y medirlo hacía que la página se juzgara oscura y no se aplicara nada;
+a la segunda visita, sin banner, funcionaba. Ese era el «la primera vez que
+entro no se aplica».
+
+Medido en `xataka.com`, el velo de Didomi es exactamente esto:
+
+```
+DIV.didomi-popup-backdrop   position: fixed   inset: 0 0 0 0   z-index: 2147483641
+```
+
+Así que `fondoEnPunto()` busca en la pila el velo más profundo —`fixed`,
+`absolute` o `sticky` cubriendo ≥90% del viewport— y empieza a medir **justo por
+debajo**. El orden importa: `elementsFromPoint()` devuelve de arriba abajo, y el
+cuadro del diálogo (opaco) llega antes que su propio velo, así que componer
+desde el principio dejaba que ese cuadro decidiera por toda la página.
+
+## Cómo oscurece
+
+Filtro de inversión sobre el elemento raíz:
+
+```css
+filter: invert(1) hue-rotate(180deg) brightness(…) contrast(0.8) sepia(…);
+```
+
+El `hue-rotate(180deg)` devuelve los tonos a su sitio tras la inversión, de modo
+que los rojos siguen siendo rojos y no cian.
+
+El `contrast(0.8)` no es decorativo. Una inversión pura convierte el blanco en
+negro absoluto y el negro en blanco absoluto, y ese par #000/#fff cansa la
+vista. `contrast()` comprime hacia el gris medio:
+
+    salida = (entrada − 0.5) × k + 0.5
+
+Con k = 0.8 el fondo blanco acaba en **#191919** y el texto negro en **#e6e6e6**:
+negro grisáceo y blanco apagado, que es lo que se lee cómodo.
+
+### Imágenes y medios
+
+A `img`, `video`, `canvas`, `iframe`, `embed` y `object` se les aplica la
+transformación inversa para devolverlos a sus colores originales, con una
+atenuación para que no deslumbren sobre el fondo oscuro:
+
+```css
+filter: brightness(0.88) invert(1) hue-rotate(180deg);
+```
+
+El `brightness` va **primero** en la cadena a propósito. Los filtros se aplican
+en orden, así que con `brightness(b)` antes de `invert(1)` la imagen queda en
+`1 − b·x`, y cuando el raíz la invierte otra vez el resultado neto es `b·x`: la
+imagen original multiplicada por b. Si el `brightness` fuese después del
+`invert`, daría `1 − b + b·x`, que **aclara las sombras** en vez de atenuar.
+
+### Pantalla completa y el «top layer»
+
+Un elemento a pantalla completa se promociona al **top layer**, y ahí **deja de
+heredar el `filter` de sus ancestros**. El `invert(1)` del raíz no le llega,
+pero su contra-inversión sí: se queda sola y pinta el vídeo en negativo. Es lo
+que pasaba al ver un vídeo a pantalla completa.
+
+En pantalla completa no se toca nada: un vídeo debe verse con sus colores, y los
+reproductores ya traen su propia interfaz oscura. La pseudo-clase va repetida
+(`:fullscreen:fullscreen`) para subir la especificidad por encima de la regla de
+anidamiento, que si no ganaría y volvería a dejarlo invertido.
+
+`<dialog>` modal y picture-in-picture viven en el mismo top layer y tienen el
+mismo problema. Al diálogo sí se le aplica el filtro —es interfaz de la web, no
+contenido audiovisual—; al PiP no.
+
+### Zonas que ya eran oscuras
+
+Este es el punto donde el enfoque por filtro se rompe si no se trata: **una
+página clara puede tener secciones oscuras** —barras de navegación negras, pies
+de página, botones de color— y el `invert(1)` global las vuelve claras. Medido
+sobre webs reales:
+
+| Página | Zonas opacas | Oscuras que se volverían claras |
+|---|---:|---:|
+| xataka.com | 57 | **29** (cabecera `rgb(33,42,52)` → beige) |
+| elpais.com | 8 | 2 (botones azules → naranja claro) |
+
+La solución es marcarlas con `.nocturne-original` y contra-invertirlas, igual
+que a las imágenes pero sin atenuar: no son contenido que deslumbre, son la
+interfaz de la propia web.
+
+El detalle que lo hace funcionar es marcar **solo la isla más externa**. En
+Xataka hay cabeceras oscuras dentro de contenedores oscuros: si se marcaran
+todas, la de dentro se invertiría dos veces y volvería a salir clara. El escaneo
+comprueba si algún ancestro ya está marcado antes de marcar (58 elementos
+marcados, 36 saltados por ese motivo), y una regla CSS de mayor especificidad
+pone `filter: none` a cualquier elemento preservado dentro de otro.
+
+El umbral es luminancia < 0.35, que sobre webs reales separa bien las barras y
+botones de color de las tarjetas grises que sí conviene invertir.
+
+### Qué imágenes de fondo se preservan
+
+Los elementos con `background-image` de mapa de bits se marcan con
+`.nocturne-medio`, pero solo dentro de una franja de tamaños:
+
+- **Menos de 64×64**: son iconos monocromos. Preservarlos dejaría un icono negro
+  invisible sobre el fondo ya oscuro, así que se dejan invertir.
+- **Más de un cuarto del viewport**, o con texto dentro: son fondos de layout,
+  no contenido. Contra-invertirlos dejaba toda esa zona clara.
+
+Los degradados CSS quedan fuera a propósito: esos sí deben invertirse.
+
+El escaneo completo cuesta ~6 ms sobre una página de 1500 elementos, y el
+primero se ejecuta sin aplazar: esperar al hueco libre del navegador haría
+visible el parpadeo de las barras oscuras.
+
+## El destello blanco
+
+Es el detalle que separa una extensión usable de una que molesta. La hoja de
+estilos vive como cadena en `src/estilos.js` y la inyecta el content script en
+`document_start`, de forma síncrona: entra antes del primer pintado.
+
+Mientras `<html>` no tenga el atributo `data-nocturne`, el CSS oscurece de forma
+**optimista**. Es preferible un destello oscuro en una web ya oscura que un
+fogonazo blanco en la cara. El content script resuelve en milisegundos con la
+caché del dominio y fija `data-nocturne="on"` u `"off"`; al terminar de cargar
+el DOM mide de verdad y corrige si hace falta.
+
+> **Nota de diseño.** En la v0.1 la hoja la registraba el service worker con
+> `chrome.scripting.registerContentScripts`. Eso hacía que el efecto dependiera
+> de dos mecanismos independientes: si el registro no había llegado a ocurrir,
+> el content script marcaba la página como oscurecida pero no existía el CSS que
+> lo aplicase, y no pasaba nada hasta que algo despertaba al worker. Un único
+> mecanismo es menos elegante sobre el papel y mucho más fiable en la práctica.
+
+## Por qué no hace falta refrescar la página
+
+Un content script solo entra al cargar un documento, así que hay dos momentos en
+los que una pestaña ya abierta se puede quedar descolgada. Los dos están
+resueltos:
+
+**Al recargar la extensión.** Las pestañas abiertas se quedan con la instancia
+anterior del content script, con su contexto ya invalidado: sus llamadas a
+`chrome.*` fallan y su `MutationObserver` sigue enganchado. Hay dos piezas:
+
+- La reinyección se lanza **al arrancar el service worker**, no desde
+  `onInstalled`: ese evento no se dispara de forma fiable al pulsar «recargar»
+  en una extensión sin empaquetar, y era el motivo de que siguiera haciendo
+  falta refrescar. Lo que sí ocurre siempre al recargar es que el worker
+  arranca de cero. La marca vive en `chrome.storage.session`, que se vacía
+  justo cuando la extensión se recarga, así que la reinyección ocurre una vez
+  por vida de la extensión y no cada vez que el worker despierta.
+- Un guard del tipo `if (ya está) return` dejaba mandando a la instancia
+  muerta, así que cada instancia publica `window.__nocturneDesmontar()` y la
+  nueva desmonta a la anterior antes de tomar el relevo.
+
+**Al cambiar la configuración.** El popup solo puede enviar mensajes a la
+pestaña activa, así que el resto de pestañas abiertas se quedaban como estaban.
+Ahora cada content script escucha `chrome.storage.onChanged` directamente: el
+popup se limita a escribir en el almacenamiento y el cambio llega a todas las
+pestañas y frames a la vez. Los cambios de la clave `cache` se ignoran, porque
+se reescribe en cada navegación y no altera nada visible.
+
+## Estructura
+
+```
+manifest.json
+src/
+  estilos.js     La hoja del efecto, como cadena inyectable
+  color.js       Parseo de color, composición alfa, luminancia y regla de decisión
+  content.js     Análisis de la página, aplicación y observador de cambios
+  background.js  Service worker: atajo de teclado y distintivo del icono
+  popup.*        Interfaz de control
+tools/
+  test_color.js      Pruebas de src/color.js (node tools/test_color.js)
+  test_ciclo.js      Regresión del ciclo de vida (node tools/test_ciclo.js)
+  generar_iconos.py  Regenera los PNG de icons/
+```
+
+`test_ciclo.js` monta un DOM mínimo y ejecuta el content script de verdad. Cubre
+un fallo concreto que conviene no repetir: `activar()` se llama por primera vez
+en `document_start`, cuando aún no hay `<body>`, así que ni el escaneo de zonas
+oscuras ni el `MutationObserver` podían arrancar ahí; y si el análisis posterior
+**confirmaba** el estado que ya había, `activar()` no se volvía a llamar y las
+zonas oscuras no se marcaban nunca. Por eso los efectos que necesitan `<body>`
+viven en `asegurarEfectos()`, que es idempotente y se invoca también tras
+`DOMContentLoaded`.
+
+## Limitaciones conocidas
+
+- **Logos e iconos negros sobre fondo transparente** en `<img>` pueden quedar
+  negro sobre negro. Es el punto débil clásico del enfoque por filtro: un PNG
+  con transparencia no se distingue de una foto sin leer sus píxeles. Para
+  iconos con `background-image` ya se mitiga por tamaño (ver arriba).
+- **`position: fixed`**: aplicar un `filter` al elemento raíz crea un contexto
+  de apilamiento, y algunos elementos fijos pueden desplazarse al hacer scroll.
+- **Webs con modo oscuro propio**: si tu sistema está en claro pero la web tiene
+  su propio tema oscuro, se invierte igualmente y el resultado es peor que su
+  tema nativo. Forzar `prefers-color-scheme` por pestaña requeriría la Debugger
+  API.
+- Chrome no permite inyectar en `chrome://`, la Chrome Web Store ni el visor de
+  PDF; ahí la extensión no hace nada.
+
+## Siguientes pasos posibles
+
+- Detectar iconos oscuros sobre transparente leyendo sus píxeles en un canvas
+  fuera de pantalla, y contra-invertir solo esos.
+- Modo de reescritura de CSSOM para los sitios donde el filtro no convence.
+- Correcciones por sitio (una lista de selectores a preservar por dominio).

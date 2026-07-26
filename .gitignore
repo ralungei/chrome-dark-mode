@@ -1,0 +1,11 @@
+# Paquetes generados para la Chrome Web Store
+dist/
+
+# macOS
+.DS_Store
+
+# Documentos internos: estrategia de marca y notas de publicación.
+# No forman parte del producto y quedarían en el historial para siempre.
+# Si algún día quieres publicarlos, basta con quitarlos de aquí.
+MARCA.md
+PUBLICAR.md
