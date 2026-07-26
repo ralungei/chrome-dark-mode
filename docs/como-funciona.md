@@ -179,6 +179,18 @@ de navegación —`rgb(19,25,33)`, prácticamente negra— se veía **blanca**.
 La solución es escanear en `requestAnimationFrame`, que se ejecuta justo antes
 de pintar: las zonas quedan marcadas antes de que lleguen a verse.
 
+**El bucle arranca en `document_start`**, sin esperar a `<body>` ni a que se
+lea la configuración; comprueba en cada pasada si el `<body>` ya existe. Ese
+detalle es el que importa: en un primer intento el bucle era correcto pero
+colgaba de `asegurarEfectos()`, que se llama en `DOMContentLoaded` — o sea que
+empezaba a vigilar justo cuando terminaba el intervalo que debía cubrir, y el
+destello seguía intacto.
+
+Por el mismo motivo, el bucle solo se detiene si el atributo vale
+explícitamente `"off"`. Mientras está ausente —el estado optimista, en el que
+el CSS ya está invirtiendo— hay que seguir trabajando, porque es justo entonces
+cuando las zonas oscuras se están viendo claras.
+
 Hacer eso de forma ingenua sería carísimo. Tres cosas lo hacen viable:
 
 1. **`WeakSet` de elementos ya resueltos.** Cada pasada solo mira lo que no ha

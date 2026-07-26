@@ -510,12 +510,20 @@
     let vacias = 0;
 
     const paso = () => {
-      if (RAIZ.getAttribute(ATRIBUTO) !== 'on') { bucleDeCargaActivo = false; return; }
+      /* Solo paramos si se ha decidido explícitamente NO oscurecer. Mientras el
+         atributo está ausente seguimos trabajando: ese es el estado optimista,
+         en el que el CSS ya está invirtiendo y por tanto las zonas que ya eran
+         oscuras ya se están viendo claras. */
+      if (RAIZ.getAttribute(ATRIBUTO) === 'off') { bucleDeCargaActivo = false; return; }
 
       let nuevos = 0;
-      if (hayNodosNuevos && document.body) {
-        hayNodosNuevos = false;
-        nuevos = escanearFondos(document.body);
+      if (document.body) {
+        /* En cuanto hay <body> se puede vigilar; es idempotente. */
+        vigilarCambios();
+        if (hayNodosNuevos) {
+          hayNodosNuevos = false;
+          nuevos = escanearFondos(document.body);
+        }
       }
       vacias = nuevos > 0 ? 0 : vacias + 1;
 
@@ -814,6 +822,20 @@
   }
 
   chrome.runtime.onMessage.addListener(alRecibirMensaje);
+
+  /*
+   * En marcha desde document_start, sin esperar a <body> ni a la config.
+   *
+   * Aquí estaba el error de la versión anterior: el bucle por fotograma era
+   * correcto, pero solo arrancaba desde asegurarEfectos(), que se llama en
+   * DOMContentLoaded. O sea que empezaba a vigilar justo cuando terminaba el
+   * intervalo que tenía que cubrir. En amazon.es eso son ~500 ms con la barra
+   * de navegación en blanco.
+   *
+   * El propio bucle comprueba si ya hay <body> en cada pasada, así que puede
+   * empezar con el documento todavía vacío.
+   */
+  arrancarBucleDeCarga();
 
   iniciar();
 })();

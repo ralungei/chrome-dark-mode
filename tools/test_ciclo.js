@@ -192,6 +192,17 @@ function montarEscenario({ conVelo = false } = {}) {
     get observadorConectado() { return observadorConectado; },
     get fotogramas() { return fotogramas; },
     marcarCargada() { readyState = 'complete'; },
+    /* El parser ya ha creado <body> pero DOMContentLoaded aún no ha llegado:
+       en amazon.es esa ventana dura ~450 ms. */
+    async aparecerBody() {
+      /* Primero dejamos que iniciar() termine SIN body, que es lo que pasa de
+         verdad: la config se resuelve en unos ms y el parser todavía no ha
+         llegado al <body>. Si el body apareciera antes, asegurarEfectos() lo
+         encontraría y el escenario dejaría de reproducir el problema. */
+      await new Promise((r) => setTimeout(r, 15));
+      bodyDisponible = true;
+      await new Promise((r) => setTimeout(r, 40));
+    },
     async cargarDom() {
       bodyDisponible = true;
       readyState = 'interactive';
@@ -217,6 +228,13 @@ const comprobar = (descripcion, condicion) => {
      de forma optimista con html:not([data-nocturne]) mientras se decide. */
   comprobar('en document_start no hay atributo aún (lo cubre el CSS optimista)',
     normal.raiz.getAttribute('data-nocturne') === null);
+
+  /* LA COMPROBACIÓN QUE FALTABA: no basta con que las zonas oscuras acaben
+     marcadas, tienen que estarlo ANTES de DOMContentLoaded. Si no, se ven
+     claras durante toda la carga. */
+  await normal.aparecerBody();
+  comprobar('REGRESIÓN: la cabecera oscura se marca ANTES de DOMContentLoaded',
+    normal.cabecera.clases.includes('nocturne-original'));
 
   await normal.cargarDom();
 
