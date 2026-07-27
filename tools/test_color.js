@@ -88,7 +88,10 @@ const casos = [
   ['gris medio con texto claro', 0.5, 0.9, false],
   ['gris claro sin texto medible', 0.55, null, true],
   ['gris oscuro sin texto medible', 0.4, null, false],
-  ['justo en el borde superior', 0.62, 0.9, true],
+  /* Fondo claro-medio con texto casi blanco es ilegible de partida: si sale
+     eso, lo que falla es la medición. No tocar. */
+  ['borde superior con texto claro: no tocar', 0.62, 0.9, false],
+  ['borde superior con texto oscuro: sí invertir', 0.62, 0.1, true],
   ['justo en el borde inferior', 0.35, 0.02, false]
 ];
 
@@ -96,12 +99,18 @@ for (const [descripcion, fondo, texto, esperado] of casos) {
   comprobar(`decisión: ${descripcion}`, decidir(fondo, texto).esClara, esperado);
 }
 
-/* Un caso curioso que conviene fijar: un fondo muy claro se invierte aunque el
-   texto también sea claro. Es correcto — ese texto es ilegible de partida y
-   tras invertir queda oscuro sobre fondo oscuro, igual de ilegible pero sin
-   deslumbrar. Lo importante es no dejar el fondo blanco. */
-comprobar('fondo blanco con texto claro se invierte igualmente',
-  decidir(0.98, 0.95).esClara, true);
+/*
+ * Este caso lo tenía fijado al revés, y midiendo atresplayer.com dentro de
+ * Chrome quedó claro que la suposición era falsa.
+ *
+ * Razonaba que un fondo muy claro debía invertirse aunque el texto también lo
+ * fuese, porque «lo importante es no dejar el fondo blanco». Pero fondo claro
+ * CON texto claro no es una página fea: es una página oscura mal medida.
+ * Nadie escribe en blanco sobre blanco, así que si sale esa combinación, lo
+ * que está mal es la lectura del fondo.
+ */
+comprobar('fondo claro con texto claro: la medición miente, no tocar',
+  decidir(0.98, 0.95).esClara, false);
 
 /* Fondo NO medible: es el caso de las plataformas de vídeo, donde todo el
    fondo son imágenes y el respaldo declarado sale blanco solo porque nadie
@@ -112,10 +121,27 @@ comprobar('fondo no medible + texto oscuro = clara (blog con foto de portada)',
   decidir(1.0, 0.08, false).esClara, true);
 comprobar('fondo no medible sin texto: manda el respaldo declarado',
   decidir(1.0, null, false).esClara, true);
-comprobar('fondo medido manda sobre el texto, aunque sea claro',
-  decidir(0.97, 0.9, true).esClara, true);
+/* Lo contrario de lo que fijé en la versión anterior, y por el mismo motivo:
+   el texto claro delata que el fondo medido no es el que se ve. */
+comprobar('el texto claro manda incluso con el fondo medido',
+  decidir(0.97, 0.9, true).esClara, false);
 comprobar('la razón lo deja claro en el diagnóstico',
-  decidir(1.0, 0.88, false).razon, 'texto claro, fondo no medible');
+  decidir(1.0, 0.88, false).razon, 'texto claro');
+
+/* Datos REALES medidos en atresplayer.com dentro de Chrome: el fondo se midió
+   (20 muestras válidas) y salió 1.0, porque la página declara html blanco y lo
+   que se ve encima lo pintan <img>. Pero el texto da 0.979: blanco sobre
+   blanco es imposible, así que el que miente es el fondo. */
+comprobar('atresplayer real: texto 0.979 con fondo medido 1.0 = página oscura',
+  decidir(1.0, 0.979, true).esClara, false);
+comprobar('y la razón lo dice',
+  decidir(1.0, 0.979, true).razon, 'texto claro');
+comprobar('justo en el umbral del texto claro',
+  decidir(1.0, 0.55, true).esClara, false);
+comprobar('texto gris medio no dispara la regla: manda el fondo',
+  decidir(0.95, 0.45, true).esClara, true);
+comprobar('una web clara normal no se ve afectada',
+  decidir(1.0, 0.02, true).esClara, true);
 
 // --- Resultado --------------------------------------------------------------
 

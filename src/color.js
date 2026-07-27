@@ -15,6 +15,10 @@
   /* Zona gris en la que el fondo no decide por sí solo y desempata el texto. */
   const ZONA_DUDOSA = [0.35, 0.62];
 
+  /* Por encima de esto, el texto de la página es claro. Y el texto claro solo
+     tiene sentido sobre fondo oscuro: nadie escribe en blanco sobre blanco. */
+  const UMBRAL_TEXTO_CLARO = 0.55;
+
   const cache = new Map();
   let lienzo;
 
@@ -134,6 +138,20 @@
   function decidir(lumFondo, lumTexto, fondoMedido = true) {
     const hayTexto = lumTexto !== null && lumTexto !== undefined;
 
+    /*
+     * El texto claro manda sobre todo lo demás, incluso sobre un fondo medido.
+     *
+     * Medido en atresplayer.com: el texto da luminancia 0.979 —blanco— y aun
+     * así 16 de 20 muestras del fondo daban 1.0, porque la página declara
+     * `html { background: #fff }` y lo que se ve encima lo pintan <img>, que
+     * no tienen color de fondo propio. Texto de 0.979 sobre fondo de 1.0 sería
+     * ilegible: si eso sale de la medición, la medición está mal y el texto es
+     * el único dato de fiar.
+     */
+    if (hayTexto && lumTexto >= UMBRAL_TEXTO_CLARO) {
+      return { esClara: false, razon: 'texto claro' };
+    }
+
     if (!fondoMedido && hayTexto) {
       const esClara = lumTexto < 0.5;
       return {
@@ -157,6 +175,7 @@
 
   globalThis.NocturneColor = {
     ZONA_DUDOSA,
+    UMBRAL_TEXTO_CLARO,
     analizarColor,
     componer,
     luminancia,

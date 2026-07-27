@@ -74,6 +74,33 @@ Tres cambios lo cierran:
    progreso— reiniciaría la espera en cada cambio y el reanálisis no llegaría
    a ejecutarse nunca.
 
+### El texto claro manda sobre todo
+
+Medido **dentro de Chrome, sobre la página real** de atresplayer.com:
+
+```
+texto:  luminancia 0.979   ← blanco
+fondo:  16 de 20 muestras dan 1.0
+html:   background-color: rgb(255, 255, 255)
+```
+
+La página declara `html { background: #fff }`, y lo que se ve encima lo pintan
+elementos `<img>`. Un `<img>` no tiene color de fondo propio, así que el
+muestreo lo atravesaba y acababa leyendo ese blanco de debajo de todo.
+
+Texto de 0.979 sobre fondo de 1.0 sería ilegible. **Si esa combinación sale de
+la medición, la medición está mal**, y el texto es el único dato de fiar: nadie
+escribe en blanco sobre blanco. Así que el texto claro (≥ 0.55) decide por sí
+solo que la página es oscura, por encima de cualquier fondo medido.
+
+Esto obligó a corregir una suposición que llevaba fijada en las pruebas desde
+el primer día: que un fondo muy claro debía invertirse *aunque* el texto
+también fuese claro. Fondo claro con texto claro no es una página fea, es una
+página oscura mal medida.
+
+Como refuerzo, `<img>`, `<video>` y `<canvas>` cuentan ahora como tapa al
+muestrear: pintan píxeles aunque su `background-color` sea transparente.
+
 ### Cuando el fondo no se puede medir
 
 Y aun así seguía fallando en `atresplayer.com`, por otro motivo distinto:

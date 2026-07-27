@@ -78,7 +78,25 @@ async function asegurarInyeccion() {
     const version = chrome.runtime.getManifest().version;
     const { versionVista } = await chrome.storage.local.get('versionVista');
     if (versionVista !== version) {
-      await chrome.storage.local.set({ versionVista: version, cache: {} });
+      /*
+       * Los ajustes visuales vuelven a su valor por defecto al actualizar.
+       *
+       * onInstalled solo rellena las claves que faltan, así que quien instaló
+       * una versión antigua se quedaba con los valores de entonces para
+       * siempre: cuando el contraste por defecto pasó de 100 a 80 —lo que
+       * convierte el negro puro en #191919— los que ya la tenían instalada
+       * siguieron viendo negro absoluto y nunca llegaron a ver el cambio.
+       *
+       * Las reglas por sitio no se tocan: esas son decisión del usuario.
+       */
+      await chrome.storage.local.set({
+        versionVista: version,
+        cache: {},
+        brillo: CONFIG_POR_DEFECTO.brillo,
+        contraste: CONFIG_POR_DEFECTO.contraste,
+        calidez: CONFIG_POR_DEFECTO.calidez,
+        luzMedios: CONFIG_POR_DEFECTO.luzMedios
+      });
     }
 
     await inyectarEnPestanasAbiertas();

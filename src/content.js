@@ -54,6 +54,10 @@
      y botones de color de las tarjetas grises que sí conviene invertir. */
   const UMBRAL_ZONA_OSCURA = 0.35;
 
+  /* Elementos que pintan píxeles propios aunque su background-color sea
+     transparente. Al muestrear el fondo hay que tratarlos como opacos. */
+  const ETIQUETAS_QUE_PINTAN = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'OBJECT', 'EMBED']);
+
   /*
    * Lo primero de todo y de forma síncrona: estamos en document_start, así que
    * la hoja entra antes del primer pintado y no hay destello blanco. Mientras
@@ -161,12 +165,17 @@
     for (let i = inicio; i < pila.length; i++) {
       const estilo = estilos[i];
 
-      /* Una imagen de fondo tapa lo que haya debajo y no conocemos su color
-         medio sin leer píxeles. Descartamos la muestra: darla por blanca
-         sesgaría la decisión hacia invertir en webs con fotos oscuras. */
+      /* Una imagen tapa lo que haya debajo y no conocemos su color medio sin
+         leer píxeles. Descartamos la muestra: darla por blanca sesgaría la
+         decisión hacia invertir en webs con fotos oscuras.
+         Vale tanto para background-image como para <img>, <video> y <canvas>:
+         estos últimos pintan píxeles pero su background-color es transparente,
+         así que sin esta comprobación se les atraviesa y se acaba midiendo el
+         <html> que hay debajo de todo. En atresplayer.com eso daba blanco. */
       if (estilo.backgroundImage !== 'none' && estilo.backgroundImage.includes('url(')) {
         return null;
       }
+      if (ETIQUETAS_QUE_PINTAN.has(pila[i].tagName)) return null;
 
       const color = analizarColor(estilo.backgroundColor);
       if (!color || color.a === 0) continue;
