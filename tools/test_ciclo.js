@@ -75,9 +75,10 @@ const ALTO = 800;
  * `conVelo` añade el velo oscuro semitransparente de un banner de cookies,
  * fijo y cubriendo todo el viewport, como hacen Didomi y compañía.
  */
-function montarEscenario({ conVelo = false } = {}) {
+function montarEscenario({ conVelo = false, bodyOscuro = false } = {}) {
   const raiz = crearElemento('html');
-  const body = crearElemento('body');
+  const body = crearElemento('body', bodyOscuro
+    ? { estilo: { backgroundColor: 'rgb(16, 18, 22)' } } : {});
   body.parentElement = raiz;
 
   const cabecera = crearElemento('div', {
@@ -122,6 +123,9 @@ function montarEscenario({ conVelo = false } = {}) {
   let bodyDisponible = false;
   let observadorConectado = false;
   let fotogramas = 0;
+  const observadores = [];
+  /* Lo que devuelve elementsFromPoint; una SPA arranca sin nada pintado. */
+  let pilaEnPunto = null;
 
   const document_ = {
     get readyState() { return readyState; },
@@ -139,7 +143,7 @@ function montarEscenario({ conVelo = false } = {}) {
     /* La pila va de arriba abajo, y el cuadro del diálogo llega ANTES que su
        propio velo: si se compusiera desde el principio, ese cuadro opaco y
        oscuro decidiría por toda la página. */
-    elementsFromPoint: () => (conVelo ? [cuadroModal, velo, articulo] : [articulo]),
+    elementsFromPoint: () => pilaEnPunto ?? (conVelo ? [cuadroModal, velo, articulo] : [articulo]),
     createTreeWalker: () => ({ currentNode: null, nextNode: () => false }),
     addEventListener: (evento, cb) => { if (evento === 'DOMContentLoaded') alCargarDom = cb; },
     removeEventListener: () => {}
@@ -165,6 +169,7 @@ function montarEscenario({ conVelo = false } = {}) {
     location: { hostname: 'ejemplo.com' },
     getComputedStyle: (el) => el._estilo,
     MutationObserver: class {
+      constructor(cb) { this._cb = cb; observadores.push(this); }
       observe() { observadorConectado = true; }
       disconnect() { observadorConectado = false; }
     },
@@ -192,6 +197,17 @@ function montarEscenario({ conVelo = false } = {}) {
     get observadorConectado() { return observadorConectado; },
     get fotogramas() { return fotogramas; },
     marcarCargada() { readyState = 'complete'; },
+    /* Simula una SPA: el documento existe pero React aún no ha pintado nada,
+       así que no hay ningún fondo que medir. */
+    vaciarPintado() { pilaEnPunto = []; },
+    /* Y ahora la app monta y pinta su fondo oscuro. */
+    async pintarContenidoOscuro() {
+      pilaEnPunto = [crearElemento('div', {
+        estilo: { backgroundColor: 'rgb(16, 18, 22)' }, w: ANCHO, h: ALTO
+      })];
+      for (const o of observadores) o._cb([{ addedNodes: [articulo] }]);
+      await new Promise((r) => setTimeout(r, 1400));
+    },
     /* El parser ya ha creado <body> pero DOMContentLoaded aún no ha llegado:
        en amazon.es esa ventana dura ~450 ms. */
     async aparecerBody() {
@@ -268,6 +284,27 @@ const comprobar = (descripcion, condicion) => {
     conBanner.raiz.getAttribute('data-nocturne') === 'on');
   comprobar('el velo no debe cachear la página como oscura',
     conBanner.almacen.cache?.['ejemplo.com']?.clara !== false);
+
+  // Caso 3: SPA. Al analizar no hay nada pintado, y el contenido llega después.
+  const spa = montarEscenario();
+  spa.vaciarPintado();
+  await spa.cargarDom();
+  comprobar('sin nada pintado, la SPA se juzga clara (documento en blanco)',
+    spa.raiz.getAttribute('data-nocturne') === 'on');
+
+  /* Pero si el <body> YA declara fondo oscuro —lo normal en una SPA con tema
+     oscuro—, hay que detectarlo sin esperar a que monte nada. */
+  const spaDeclarada = montarEscenario({ bodyOscuro: true });
+  spaDeclarada.vaciarPintado();
+  await spaDeclarada.cargarDom();
+  comprobar('REGRESIÓN: se respeta el fondo oscuro declarado en <body> aunque no haya nada pintado',
+    spaDeclarada.raiz.getAttribute('data-nocturne') === 'off');
+
+  await spa.pintarContenidoOscuro();
+  comprobar('REGRESIÓN: al pintar la SPA su fondo oscuro, hay que apagarse',
+    spa.raiz.getAttribute('data-nocturne') === 'off');
+  comprobar('y no debe quedar cacheada como clara',
+    spa.almacen.cache?.['ejemplo.com']?.clara !== true);
 
   if (fallos.length) {
     console.error(`\n✗ ${fallos.length} fallo(s) de ${ok + fallos.length}:\n`);

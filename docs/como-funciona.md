@@ -43,6 +43,32 @@ contarse como blancos: darlos por claros sesgaría la decisión en webs con foto
 oscuras. Si ningún punto es medible, se recurre al `background-color` declarado
 por `<body>` y `<html>`.
 
+### SPAs: medir antes de que exista la página
+
+El fallo más grave que ha tenido esto, y el más contraintuitivo: en
+`atresplayer.com` —una web **oscura**— la extensión la ponía **clara**.
+
+La cadena era esta. Al llegar el momento de medir, el framework todavía no ha
+pintado nada, así que `elementsFromPoint()` devuelve una pila vacía. Eso se
+daba por «fondo blanco», la página se juzgaba clara, y se le aplicaba el
+filtro. Cuando la aplicación montaba después su interfaz oscura, el filtro se
+la invertía: oscuro → claro. Y la decisión quedaba cacheada, con lo que se
+repetía en cada visita.
+
+Tres cambios lo cierran:
+
+1. **Una pila vacía devuelve `null`, no blanco.** No hay nada pintado ahí; dar
+   por hecho un color es inventarse el dato. Al descartarse todas las muestras
+   se recurre al `background-color` declarado por `<body>` y `<html>`, que en
+   una SPA con tema oscuro ya está puesto desde el primer momento aunque no
+   haya contenido.
+2. **No se cachea sin evidencia.** Hacen falta al menos 6 muestras de fondo o
+   3 de texto. Envenenar la caché con la lectura de un documento en blanco
+   condenaría al sitio a salir invertido en todas las visitas siguientes.
+3. **Se vuelve a analizar cuando llega contenido**, con antirrebote de 600 ms y
+   un tope de 8 veces. Cubre el caso de la aplicación que monta su interfaz
+   tarde, o que cambia de tema sobre la marcha.
+
 ### Banners de consentimiento
 
 La primera vez que entras en un sitio, lo que hay delante de la página es el

@@ -110,6 +110,13 @@
 
   function fondoEnPunto(x, y, ancho, alto) {
     const pila = document.elementsFromPoint(x, y);
+
+    /* Pila vacía: no hay nada pintado en ese punto, que es lo que ocurre en una
+       SPA antes de que monte su interfaz. Devolver blanco aquí sería inventarse
+       un dato y hacía que la página se juzgara clara; devolvemos null para que
+       la muestra se descarte y se acabe recurriendo al fondo declarado. */
+    if (!pila.length) return null;
+
     const estilos = pila.map((el) => getComputedStyle(el));
 
     /*
@@ -577,6 +584,10 @@
 
       hayNodosNuevos = true;
 
+      /* Contenido nuevo puede significar que la SPA acaba de montar su interfaz
+         y que la decisión anterior se tomó sobre una página en blanco. */
+      programarReanalisis();
+
       /* Durante la carga ya hay un bucle mirando en cada fotograma: levantar la
          bandera es cuanto hace falta, y así los fotogramas en los que no llega
          nada nuevo no cuestan nada. Una vez cargada la página el bucle ya no
@@ -658,6 +669,39 @@
     addEventListener('resize', comprobar);
   }
 
+  /**
+   * ¿Hay evidencia suficiente para fiarse de este análisis?
+   *
+   * En una SPA, cuando llega el momento de medir, el framework puede no haber
+   * pintado nada todavía. Entonces no hay ningún fondo que muestrear, sale el
+   * blanco por defecto del navegador, y la página se juzga «clara». Si eso se
+   * da por bueno, se le aplica el filtro a una web que en realidad es oscura y
+   * queda del revés: clara. Es lo que pasaba en atresplayer.com.
+   */
+  function analisisFiable(analisis) {
+    return analisis.muestrasFondo >= 6 || analisis.muestrasTexto >= 3;
+  }
+
+  /*
+   * Una SPA monta su interfaz después de cargar, así que la primera decisión
+   * puede haberse tomado sobre un documento en blanco. Volvemos a mirar cuando
+   * llega contenido, con un tope para no estar midiendo indefinidamente.
+   */
+  const MAX_REANALISIS = 8;
+  let reanalisisHechos = 0;
+  let temporizadorReanalisis = 0;
+
+  function programarReanalisis() {
+    if (reanalisisHechos >= MAX_REANALISIS) return;
+    if (!config.activado || reglaDelSitio() !== 'auto') return;
+
+    clearTimeout(temporizadorReanalisis);
+    temporizadorReanalisis = setTimeout(() => {
+      reanalisisHechos++;
+      confirmarConAnalisis();
+    }, 600);
+  }
+
   function confirmarConAnalisis() {
     if (!config.activado || reglaDelSitio() !== 'auto') return;
 
@@ -668,7 +712,11 @@
     }
 
     ultimoAnalisis = analisis;
-    guardarEnCache(analisis.esClara);
+
+    /* Sin evidencia no se cachea: envenenar la caché con la lectura de un
+       documento vacío condenaría al sitio a salir invertido en cada visita. */
+    if (analisisFiable(analisis)) guardarEnCache(analisis.esClara);
+    else programarReanalisis();
 
     const yaEncendido = RAIZ.getAttribute(ATRIBUTO) === 'on';
     if (analisis.esClara !== yaEncendido) activar(analisis.esClara);
