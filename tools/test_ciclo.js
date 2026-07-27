@@ -75,7 +75,8 @@ const ALTO = 800;
  * `conVelo` añade el velo oscuro semitransparente de un banner de cookies,
  * fijo y cubriendo todo el viewport, como hacen Didomi y compañía.
  */
-function montarEscenario({ conVelo = false, bodyOscuro = false } = {}) {
+function montarEscenario({ conVelo = false, bodyOscuro = false,
+                          comoIframe = null } = {}) {
   const raiz = crearElemento('html');
   const body = crearElemento('body', bodyOscuro
     ? { estilo: { backgroundColor: 'rgb(16, 18, 22)' } } : {});
@@ -184,11 +185,13 @@ function montarEscenario({ conVelo = false, bodyOscuro = false } = {}) {
     CSSRule: { MEDIA_RULE: 4 },
     addEventListener: () => {},
     removeEventListener: () => {},
-    innerWidth: ANCHO,
-    innerHeight: ALTO
+    innerWidth: comoIframe ? comoIframe.w : ANCHO,
+    innerHeight: comoIframe ? comoIframe.h : ALTO
   });
   contexto.window = contexto;
   contexto.globalThis = contexto;
+  /* window === window.top solo en el documento principal. */
+  contexto.top = comoIframe ? { esOtroFrame: true } : contexto;
 
   for (const fuente of FUENTES) vm.runInContext(fuente, contexto);
 
@@ -305,6 +308,18 @@ const comprobar = (descripcion, condicion) => {
     spa.raiz.getAttribute('data-nocturne') === 'off');
   comprobar('y no debe quedar cacheada como clara',
     spa.almacen.cache?.['ejemplo.com']?.clara !== true);
+
+  // Caso 4: iframes. Los de rastreo no deben montar nada; los de contenido sí.
+  const pixelRastreo = montarEscenario({ comoIframe: { w: 1, h: 1 } });
+  await pixelRastreo.cargarDom();
+  comprobar('un iframe de 1x1 (píxel de rastreo) no monta nada',
+    pixelRastreo.raiz.getAttribute('data-nocturne') === null &&
+    !pixelRastreo.observadorConectado);
+
+  const iframeContenido = montarEscenario({ comoIframe: { w: 640, h: 480 } });
+  await iframeContenido.cargarDom();
+  comprobar('un iframe de contenido sí se oscurece',
+    iframeContenido.raiz.getAttribute('data-nocturne') === 'on');
 
   if (fallos.length) {
     console.error(`\n✗ ${fallos.length} fallo(s) de ${ok + fallos.length}:\n`);

@@ -235,6 +235,29 @@ Hacer eso de forma ingenua sería carísimo. Tres cosas lo hacen viable:
 A partir de ahí toma el relevo el `MutationObserver` con antirrebote, que es
 mucho más barato que mirar en cada fotograma.
 
+### Otras decisiones de coste
+
+Medido sobre `amazon.es`, una página con 9707 reglas CSS repartidas en 36 hojas:
+
+- **Los iframes de rastreo no montan nada.** El script corre en todos los
+  frames porque los iframes de contenido hay que oscurecerlos por dentro, pero
+  los de 0×0 y 1×1 —píxeles de seguimiento, sondas de anuncios— se descartan
+  antes de hacer nada. Si no, cada uno montaría hoja de estilos, lectura de
+  configuración, bucle por fotograma y observador, para algo que nadie ve. Los
+  dos iframes de amazon.es son de este tipo.
+- **Un solo `getComputedStyle` por elemento y análisis.** Los 20 puntos del
+  muestreo comparten `html`, `body` y los contenedores de la maquetación, así
+  que el estilo se reutiliza dentro de la misma pasada.
+- **Solo se escribe en disco si la decisión cambia.** Con hasta ocho
+  reanálisis, escribir siempre eran ocho escrituras para guardar el mismo
+  valor.
+- **El distintivo del icono lo pinta solo el documento principal.** Si lo
+  mandara cada iframe, una página con veinte anuncios despertaría veinte veces
+  al service worker para pintar lo mismo.
+- **Se eliminó la detección de `prefers-color-scheme` en las hojas de la
+  página.** Costaba 1,8 ms por análisis —recorría las 9707 reglas— y su
+  resultado no lo usaba nadie: unos 16 ms por página tirados.
+
 La comprobación de zona oscura va **la primera** del escaneo a propósito: es la
 única que no necesita que el elemento tenga caja calculada, así que se resuelve
 en cuanto el nodo existe, sin esperar al layout. Lo que sí depende del tamaño

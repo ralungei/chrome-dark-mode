@@ -22,6 +22,25 @@
    */
   window.__nocturneDesmontar?.();
 
+  /*
+   * El script corre en todos los frames (all_frames), porque los iframes de
+   * contenido hay que oscurecerlos por dentro. Pero muchas páginas llevan
+   * además iframes de 0×0 o 1×1 —píxeles de rastreo, sondas de anuncios— y en
+   * cada uno se montaría una instancia completa: hoja de estilos, lectura de
+   * configuración, bucle por fotograma y observador de mutaciones. Todo para
+   * algo que nadie ve.
+   *
+   * En amazon.es los dos iframes de la página son de este tipo.
+   */
+  const esFramePrincipal = window === window.top;
+
+  if (!esFramePrincipal) {
+    const anchoFrame = window.innerWidth || document.documentElement?.clientWidth || 0;
+    const altoFrame = window.innerHeight || document.documentElement?.clientHeight || 0;
+    /* Con 0 no decidimos: un iframe puede no tener tamaño aún y crecer luego. */
+    if (anchoFrame && altoFrame && (anchoFrame < 50 || altoFrame < 50)) return;
+  }
+
   const RAIZ = document.documentElement;
   const ATRIBUTO = 'data-nocturne';
   /* Imágenes de fondo que hay que devolver a su color, atenuadas. */
@@ -108,7 +127,7 @@
     return rect.width >= ancho * 0.9 && rect.height >= alto * 0.9;
   }
 
-  function fondoEnPunto(x, y, ancho, alto) {
+  function fondoEnPunto(x, y, ancho, alto, estiloDe) {
     const pila = document.elementsFromPoint(x, y);
 
     /* Pila vacía: no hay nada pintado en ese punto, que es lo que ocurre en una
@@ -117,7 +136,10 @@
        la muestra se descarte y se acabe recurriendo al fondo declarado. */
     if (!pila.length) return null;
 
-    const estilos = pila.map((el) => getComputedStyle(el));
+    /* Los 20 puntos del muestreo comparten muchos elementos —html, body, los
+       contenedores de la maquetación—, así que se reutiliza el estilo ya
+       calculado en lugar de volver a pedirlo. */
+    const estilos = pila.map(estiloDe);
 
     /*
      * elementsFromPoint devuelve de arriba abajo, así que el contenido del
@@ -233,26 +255,6 @@
     return peso > 0 ? { valor: suma / peso, muestras: vistos } : null;
   }
 
-  /** ¿La página trae su propio modo oscuro vía prefers-color-scheme? */
-  function tieneModoOscuroPropio() {
-    for (const hoja of document.styleSheets) {
-      let reglas;
-      try {
-        reglas = hoja.cssRules;
-      } catch {
-        continue; // Hoja de otro origen: CORS nos bloquea la lectura.
-      }
-      if (!reglas) continue;
-      for (const regla of reglas) {
-        if (regla.type === CSSRule.MEDIA_RULE &&
-            /prefers-color-scheme\s*:\s*dark/i.test(regla.conditionText || '')) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
   /**
    * Decide si la página es «clara». Combina el fondo muestreado en una rejilla
    * del viewport con el color del texto para desempatar los casos grises.
@@ -263,6 +265,15 @@
        blanco: mejor no decidir y reintentar cuando la pestaña sea visible. */
     if (!ancho || !alto || !document.body) return null;
 
+    /* Vive solo durante esta pasada: getComputedStyle devuelve un objeto vivo,
+       así que reutilizarlo dentro del mismo análisis es seguro. */
+    const cacheEstilos = new Map();
+    const estiloDe = (el) => {
+      let estilo = cacheEstilos.get(el);
+      if (!estilo) { estilo = getComputedStyle(el); cacheEstilos.set(el, estilo); }
+      return estilo;
+    };
+
     const columnas = 5;
     const filas = 4;
     const muestras = [];
@@ -271,7 +282,7 @@
       for (let j = 1; j <= filas; j++) {
         const x = (ancho * i) / (columnas + 1);
         const y = (alto * j) / (filas + 1);
-        const color = fondoEnPunto(x, y, ancho, alto);
+        const color = fondoEnPunto(x, y, ancho, alto, estiloDe);
         if (color) muestras.push(luminancia(color));
       }
     }
@@ -293,8 +304,7 @@
       lumFondo: Math.round(lumFondo * 100) / 100,
       lumTexto: lumTexto === null ? null : Math.round(lumTexto * 100) / 100,
       muestrasFondo: muestras.length,
-      muestrasTexto: texto ? texto.muestras : 0,
-      oscuroPropio: tieneModoOscuroPropio()
+      muestrasTexto: texto ? texto.muestras : 0
     };
   }
 
@@ -337,10 +347,15 @@
     } else {
       dejarDeVigilar();
     }
-    chrome.runtime.sendMessage({
-      tipo: 'nocturne:estado-pagina',
-      encendido
-    }).catch(() => {});
+    /* Solo el documento principal: si lo mandara cada iframe, una página con
+       veinte anuncios despertaría veinte veces al service worker para pintar
+       el mismo distintivo. */
+    if (esFramePrincipal) {
+      chrome.runtime.sendMessage({
+        tipo: 'nocturne:estado-pagina',
+        encendido
+      }).catch(() => {});
+    }
   }
 
   /** ¿El elemento tiene texto propio? Si lo tiene, no debemos contra-invertirlo. */
@@ -630,6 +645,10 @@
   }
 
   function guardarEnCache(esClara) {
+    /* Con hasta ocho reanálisis por página, escribir siempre serían ocho
+       escrituras en disco para guardar el mismo valor. */
+    if (config.cache?.[sitio]?.clara === esClara) return;
+
     const cache = { ...(config.cache || {}) };
     cache[sitio] = { clara: esClara, ts: Date.now() };
 
