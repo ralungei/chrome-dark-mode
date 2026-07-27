@@ -296,7 +296,7 @@
 
     const texto = luminanciaDelTexto(alto);
     const lumTexto = texto ? texto.valor : null;
-    const { esClara, razon } = decidir(lumFondo, lumTexto);
+    const { esClara, razon } = decidir(lumFondo, lumTexto, muestras.length > 0);
 
     return {
       esClara,
@@ -707,18 +707,38 @@
    * llega contenido, con un tope para no estar midiendo indefinidamente.
    */
   const MAX_REANALISIS = 8;
+  const ESPERA_REANALISIS = 600;
+  /* Tope del antirrebote: pasado este tiempo se analiza aunque siga habiendo
+     cambios. Sin él, una página con mutaciones continuas —un reproductor de
+     vídeo actualizando su barra de progreso, un carrusel— reiniciaría la
+     espera sin parar y el reanálisis no llegaría a ejecutarse nunca. */
+  const MAX_ESPERA_REANALISIS = 2000;
+
   let reanalisisHechos = 0;
   let temporizadorReanalisis = 0;
+  let primeraSolicitudReanalisis = 0;
 
   function programarReanalisis() {
     if (reanalisisHechos >= MAX_REANALISIS) return;
     if (!config.activado || reglaDelSitio() !== 'auto') return;
 
-    clearTimeout(temporizadorReanalisis);
-    temporizadorReanalisis = setTimeout(() => {
+    const ahora = performance.now();
+    if (!primeraSolicitudReanalisis) primeraSolicitudReanalisis = ahora;
+
+    const ejecutar = () => {
+      primeraSolicitudReanalisis = 0;
       reanalisisHechos++;
       confirmarConAnalisis();
-    }, 600);
+    };
+
+    clearTimeout(temporizadorReanalisis);
+
+    if (ahora - primeraSolicitudReanalisis >= MAX_ESPERA_REANALISIS) {
+      ejecutar();
+      return;
+    }
+
+    temporizadorReanalisis = setTimeout(ejecutar, ESPERA_REANALISIS);
   }
 
   function confirmarConAnalisis() {

@@ -103,6 +103,20 @@ for (const [descripcion, fondo, texto, esperado] of casos) {
 comprobar('fondo blanco con texto claro se invierte igualmente',
   decidir(0.98, 0.95).esClara, true);
 
+/* Fondo NO medible: es el caso de las plataformas de vídeo, donde todo el
+   fondo son imágenes y el respaldo declarado sale blanco solo porque nadie
+   declaró nada. Ahí el texto es la única señal fiable. */
+comprobar('fondo no medible + texto claro = oscura (atresplayer)',
+  decidir(1.0, 0.88, false).esClara, false);
+comprobar('fondo no medible + texto oscuro = clara (blog con foto de portada)',
+  decidir(1.0, 0.08, false).esClara, true);
+comprobar('fondo no medible sin texto: manda el respaldo declarado',
+  decidir(1.0, null, false).esClara, true);
+comprobar('fondo medido manda sobre el texto, aunque sea claro',
+  decidir(0.97, 0.9, true).esClara, true);
+comprobar('la razón lo deja claro en el diagnóstico',
+  decidir(1.0, 0.88, false).razon, 'texto claro, fondo no medible');
+
 // --- Resultado --------------------------------------------------------------
 
 if (fallos.length) {

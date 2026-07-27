@@ -69,6 +69,30 @@ Tres cambios lo cierran:
    un tope de 8 veces. Cubre el caso de la aplicación que monta su interfaz
    tarde, o que cambia de tema sobre la marcha.
 
+   El antirrebote lleva además un **tope de 2 s**. Sin él, una página con
+   mutaciones continuas —un reproductor de vídeo actualizando su barra de
+   progreso— reiniciaría la espera en cada cambio y el reanálisis no llegaría
+   a ejecutarse nunca.
+
+### Cuando el fondo no se puede medir
+
+Y aun así seguía fallando en `atresplayer.com`, por otro motivo distinto:
+**una web cuyo fondo son todo imágenes**.
+
+Los puntos que caen sobre un `background-image` se descartan, porque no se
+conoce su color sin leer píxeles. En una plataforma de vídeo, con su hero y sus
+carátulas, se descartan *todos*. Se recurre entonces al color declarado por
+`<body>` y `<html>` — pero ahí nadie declaró nada, porque el fondo lo pintan
+las imágenes. Sale blanco, se juzga clara, y una web oscura acaba invertida.
+
+La señal correcta en ese caso es **el texto**: nadie escribe en blanco sobre
+fondo blanco. Así que `decidir()` recibe si el fondo se ha podido medir de
+verdad o es el respaldo declarado, y cuando no se ha medido nada manda el
+texto: texto claro → página oscura, no tocar.
+
+Cuando el fondo sí se ha medido, sigue mandando él; el texto solo desempata en
+la franja intermedia, como siempre.
+
 ### Banners de consentimiento
 
 La primera vez que entras en un sitio, lo que hay delante de la página es el

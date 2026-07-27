@@ -76,7 +76,8 @@ const ALTO = 800;
  * fijo y cubriendo todo el viewport, como hacen Didomi y compañía.
  */
 function montarEscenario({ conVelo = false, bodyOscuro = false,
-                          comoIframe = null } = {}) {
+                          comoIframe = null, colorTexto = null,
+                          todoImagenDeFondo = false } = {}) {
   const raiz = crearElemento('html');
   const body = crearElemento('body', bodyOscuro
     ? { estilo: { backgroundColor: 'rgb(16, 18, 22)' } } : {});
@@ -144,8 +145,23 @@ function montarEscenario({ conVelo = false, bodyOscuro = false,
     /* La pila va de arriba abajo, y el cuadro del diálogo llega ANTES que su
        propio velo: si se compusiera desde el principio, ese cuadro opaco y
        oscuro decidiría por toda la página. */
-    elementsFromPoint: () => pilaEnPunto ?? (conVelo ? [cuadroModal, velo, articulo] : [articulo]),
-    createTreeWalker: () => ({ currentNode: null, nextNode: () => false }),
+    elementsFromPoint: () => {
+      if (todoImagenDeFondo) return [crearElemento('div', {
+        estilo: { backgroundImage: 'url("poster.jpg")' }, w: ANCHO, h: ALTO
+      })];
+      return pilaEnPunto ?? (conVelo ? [cuadroModal, velo, articulo] : [articulo]);
+    },
+    createTreeWalker: () => {
+      /* Simula unos cuantos nodos de texto del color pedido. */
+      if (!colorTexto) return { currentNode: null, nextNode: () => false };
+      let quedan = 12;
+      const padre = crearElemento('p', { estilo: { color: colorTexto }, w: 600, h: 20 });
+      const nodo = { nodeValue: 'texto de ejemplo con longitud suficiente', parentElement: padre };
+      return {
+        currentNode: null,
+        nextNode() { if (!quedan--) return false; this.currentNode = nodo; return true; }
+      };
+    },
     addEventListener: (evento, cb) => { if (evento === 'DOMContentLoaded') alCargarDom = cb; },
     removeEventListener: () => {}
   };
@@ -203,6 +219,17 @@ function montarEscenario({ conVelo = false, bodyOscuro = false,
     /* Simula una SPA: el documento existe pero React aún no ha pintado nada,
        así que no hay ningún fondo que medir. */
     vaciarPintado() { pilaEnPunto = []; },
+    /* Un reproductor de vídeo muta sin parar: barra de progreso, tiempo… */
+    async mutarSinParar(ms) {
+      pilaEnPunto = [crearElemento('div', {
+        estilo: { backgroundColor: 'rgb(16, 18, 22)' }, w: ANCHO, h: ALTO
+      })];
+      const fin = Date.now() + ms;
+      while (Date.now() < fin) {
+        for (const o of observadores) o._cb([{ addedNodes: [articulo] }]);
+        await new Promise((r) => setTimeout(r, 80));
+      }
+    },
     /* Y ahora la app monta y pinta su fondo oscuro. */
     async pintarContenidoOscuro() {
       pilaEnPunto = [crearElemento('div', {
@@ -308,6 +335,29 @@ const comprobar = (descripcion, condicion) => {
     spa.raiz.getAttribute('data-nocturne') === 'off');
   comprobar('y no debe quedar cacheada como clara',
     spa.almacen.cache?.['ejemplo.com']?.clara !== true);
+
+  /* Caso Atresplayer: reproductor con hero de imagen. Ningún punto es medible,
+     el <body> no declara fondo, pero el texto es blanco: la página es oscura y
+     no hay que tocarla. */
+  const streaming = montarEscenario({ todoImagenDeFondo: true, colorTexto: 'rgb(240, 240, 240)' });
+  await streaming.cargarDom();
+  comprobar('REGRESIÓN: fondo no medible + texto claro = página oscura, no tocar',
+    streaming.raiz.getAttribute('data-nocturne') === 'off');
+
+  /* Y el simétrico: un blog con foto de portada y texto negro sí es claro. */
+  const blog = montarEscenario({ todoImagenDeFondo: true, colorTexto: 'rgb(20, 20, 20)' });
+  await blog.cargarDom();
+  comprobar('fondo no medible + texto oscuro = página clara, sí oscurecer',
+    blog.raiz.getAttribute('data-nocturne') === 'on');
+
+  /* Con mutaciones continuas, un antirrebote sin tope no vencería jamás y el
+     reanálisis no llegaría a ejecutarse. */
+  const reproductor = montarEscenario();
+  reproductor.vaciarPintado();
+  await reproductor.cargarDom();
+  await reproductor.mutarSinParar(2600);
+  comprobar('REGRESIÓN: con mutaciones continuas el reanálisis se ejecuta igual',
+    reproductor.raiz.getAttribute('data-nocturne') === 'off');
 
   // Caso 4: iframes. Los de rastreo no deben montar nada; los de contenido sí.
   const pixelRastreo = montarEscenario({ comoIframe: { w: 1, h: 1 } });

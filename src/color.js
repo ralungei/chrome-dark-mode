@@ -123,12 +123,29 @@
    * cremas, azules apagados— el fondo no basta, así que gana quien tenga más
    * contraste: si el texto es más oscuro que su fondo, estamos ante el patrón
    * clásico de documento claro.
+   *
+   * `fondoMedido` dice si ese valor sale de puntos reales del viewport o es el
+   * respaldo declarado por body/html. Cuando no se ha podido medir nada —una
+   * web cuyo fondo es todo imágenes, típico de plataformas de vídeo— el
+   * respaldo suele ser blanco simplemente porque nadie declaró nada, y darlo
+   * por bueno acaba invirtiendo una web oscura. Ahí manda el texto, que es
+   * señal casi infalible: nadie escribe en blanco sobre fondo blanco.
    */
-  function decidir(lumFondo, lumTexto) {
+  function decidir(lumFondo, lumTexto, fondoMedido = true) {
+    const hayTexto = lumTexto !== null && lumTexto !== undefined;
+
+    if (!fondoMedido && hayTexto) {
+      const esClara = lumTexto < 0.5;
+      return {
+        esClara,
+        razon: esClara ? 'texto oscuro, fondo no medible' : 'texto claro, fondo no medible'
+      };
+    }
+
     if (lumFondo >= ZONA_DUDOSA[1]) return { esClara: true, razon: 'fondo claro' };
     if (lumFondo <= ZONA_DUDOSA[0]) return { esClara: false, razon: 'fondo oscuro' };
 
-    if (lumTexto !== null && lumTexto !== undefined) {
+    if (hayTexto) {
       const esClara = lumTexto < lumFondo;
       return {
         esClara,
