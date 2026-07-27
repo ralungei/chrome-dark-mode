@@ -22,13 +22,37 @@
   "omitirSitio": {
     "message": "Omitir $SITE$",
     "placeholders": {
-      "site": { "content": "$1", "example": "wikipedia.org" }
+      "site": {
+        "content": "$1",
+        "example": "wikipedia.org"
+      }
     }
   },
   "restaurarSitio": {
     "message": "Volver a oscurecer $SITE$",
     "placeholders": {
-      "site": { "content": "$1", "example": "wikipedia.org" }
+      "site": {
+        "content": "$1",
+        "example": "wikipedia.org"
+      }
     }
+  },
+  "estadoOscurecida": {
+    "message": "Página oscurecida"
+  },
+  "estadoYaOscura": {
+    "message": "Esta página ya es oscura"
+  },
+  "estadoSinAcceso": {
+    "message": "Sin acceso a esta página"
+  },
+  "estadoAnalizando": {
+    "message": "Comprobando…"
+  },
+  "estadoDesactivadoDetalle": {
+    "message": "No se modifica ninguna página"
+  },
+  "estadoOmitidoDetalle": {
+    "message": "Has decidido omitir este sitio"
   }
 }

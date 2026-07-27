@@ -58,8 +58,18 @@ body {
   letter-spacing: 0.2px;
 }
 
+/* Una línea que explique qué ha decidido. Sin ella, una web que ya es oscura
+   —y que por tanto no hay que tocar— se ve idéntica a la extensión rota. */
+.estado {
+  margin-top: 11px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--texto-tenue);
+}
+
 .pie {
-  margin-top: 10px;
+  margin-top: 4px;
   text-align: center;
 }
 

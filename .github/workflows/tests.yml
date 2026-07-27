@@ -52,6 +52,14 @@ jobs:
               if len(loc['descripcionExtension']['message']) > 132:
                   fallos.append(f'{nombre}: descripción de más de 132 caracteres')
 
+          # Toda clave t('...') del popup tiene que existir en cada idioma.
+          popup = open('src/popup.js').read()
+          usadas_popup = set(re.findall(r"t\('([A-Za-z0-9_]+)'", popup))
+          for nombre, loc in locales.items():
+              faltan = usadas_popup - set(loc)
+              if faltan:
+                  fallos.append(f'{nombre}: el popup usa claves inexistentes {sorted(faltan)}')
+
           # Los archivos que declara el manifest tienen que existir.
           import os
           for ruta in (m['content_scripts'][0]['js']

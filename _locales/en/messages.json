@@ -22,13 +22,37 @@
   "omitirSitio": {
     "message": "Skip $SITE$",
     "placeholders": {
-      "site": { "content": "$1", "example": "wikipedia.org" }
+      "site": {
+        "content": "$1",
+        "example": "wikipedia.org"
+      }
     }
   },
   "restaurarSitio": {
     "message": "Darken $SITE$ again",
     "placeholders": {
-      "site": { "content": "$1", "example": "wikipedia.org" }
+      "site": {
+        "content": "$1",
+        "example": "wikipedia.org"
+      }
     }
+  },
+  "estadoOscurecida": {
+    "message": "Darkened this page"
+  },
+  "estadoYaOscura": {
+    "message": "This page is already dark"
+  },
+  "estadoSinAcceso": {
+    "message": "No access to this page"
+  },
+  "estadoAnalizando": {
+    "message": "Checking…"
+  },
+  "estadoDesactivadoDetalle": {
+    "message": "No page is modified"
+  },
+  "estadoOmitidoDetalle": {
+    "message": "You chose to skip this site"
   }
 }
